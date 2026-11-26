@@ -130,8 +130,8 @@ function createStormSky() {
  */
 function createWetGroundSystem(renderer, scene, mainCamera) {
   const group = new THREE.Group();
-  const concreteTex = createConcreteTextures(9, 72);
-  const asphaltTex = createAsphaltTexture(4, 120);
+  const concreteTex = createConcreteTextures(9, 58);
+  const asphaltTex = createAsphaltTexture(4, 175);
 
   // Planar reflection render target (0.75x res for sharper wet puddle reflections)
   const rtW = Math.max(256, Math.floor(window.innerWidth * 0.75));
@@ -396,8 +396,8 @@ function createWetGroundSystem(renderer, scene, mainCamera) {
     return mat;
   }
 
-  // 1. Forecourt Concrete Apron (x = -18.5 to +3.5, z = -125 to +55)
-  const forecourtGeo = new THREE.PlaneGeometry(22, 180, 1, 1);
+  // 1. Forecourt Concrete Apron (x = -18.5 to +3.5, z = -122 to +23)
+  const forecourtGeo = new THREE.PlaneGeometry(22, 145, 1, 1);
   forecourtGeo.rotateX(-Math.PI / 2);
   const forecourtMat = makeWetMaterial({
     map: concreteTex.map,
@@ -409,12 +409,12 @@ function createWetGroundSystem(renderer, scene, mainCamera) {
     puddleCoverage: 0.34,
   });
   const forecourtMesh = new THREE.Mesh(forecourtGeo, forecourtMat);
-  forecourtMesh.position.set(-7.5, 0, -35);
+  forecourtMesh.position.set(-7.5, 0, -49.5);
   forecourtMesh.receiveShadow = true;
   group.add(forecourtMesh);
 
-  // 2. Two-Lane Wet Asphalt Road (x = +3.5 to +11.5, z = -165 to +75)
-  const roadGeo = new THREE.PlaneGeometry(8.0, 240, 1, 1);
+  // 2. Two-Lane Wet Asphalt Road reaching north and south mountain horizon (z = -185 to +165)
+  const roadGeo = new THREE.PlaneGeometry(8.0, 350, 1, 1);
   roadGeo.rotateX(-Math.PI / 2);
   const roadMat = makeWetMaterial({
     map: asphaltTex.map,
@@ -427,7 +427,7 @@ function createWetGroundSystem(renderer, scene, mainCamera) {
     isRoad: true,
   });
   const roadMesh = new THREE.Mesh(roadGeo, roadMat);
-  roadMesh.position.set(7.5, 0.005, -45);
+  roadMesh.position.set(7.5, 0.005, -10);
   roadMesh.receiveShadow = true;
   group.add(roadMesh);
 
@@ -441,11 +441,11 @@ function createWetGroundSystem(renderer, scene, mainCamera) {
   });
   const dashGeo = new THREE.PlaneGeometry(0.16, 2.8);
   dashGeo.rotateX(-Math.PI / 2);
-  const dashCount = 36;
+  const dashCount = 52;
   const dashInst = new THREE.InstancedMesh(dashGeo, yellowLineMat, dashCount);
   const dummy = new THREE.Object3D();
   for (let i = 0; i < dashCount; i++) {
-    dummy.position.set(7.5, 0.012, 65 - i * 6.5);
+    dummy.position.set(7.5, 0.012, 160 - i * 6.5);
     dummy.updateMatrix();
     dashInst.setMatrixAt(i, dummy.matrix);
   }
@@ -453,22 +453,22 @@ function createWetGroundSystem(renderer, scene, mainCamera) {
   group.add(dashInst);
 
   const whiteLineMat = new THREE.MeshStandardMaterial({
-    map: createRoadPaintTexture('#a3a298', 30),
+    map: createRoadPaintTexture('#a3a298', 44),
     alphaTest: 0.08,
     roughness: 0.74,
     transparent: true,
     opacity: 0.72,
   });
-  const edgeGeo = new THREE.PlaneGeometry(0.14, 240);
+  const edgeGeo = new THREE.PlaneGeometry(0.14, 350);
   edgeGeo.rotateX(-Math.PI / 2);
   const leftEdge = new THREE.Mesh(edgeGeo, whiteLineMat);
-  leftEdge.position.set(3.85, 0.012, -45);
+  leftEdge.position.set(3.85, 0.012, -10);
   const rightEdge = new THREE.Mesh(edgeGeo, whiteLineMat);
-  rightEdge.position.set(11.15, 0.012, -45);
+  rightEdge.position.set(11.15, 0.012, -10);
   group.add(leftEdge, rightEdge);
 
-  // Detailed Concrete Curb along x = +3.5 with full normal & roughness maps
-  const curbGeo = new THREE.BoxGeometry(0.26, 0.14, 180);
+  // Detailed Concrete Curb along x = +3.5 (z = -122 to +23) & south apron border at z = +23
+  const curbGeo = new THREE.BoxGeometry(0.26, 0.14, 145);
   const curbMat = new THREE.MeshStandardMaterial({
     map: concreteTex.map,
     normalMap: concreteTex.normalMap,
@@ -478,11 +478,14 @@ function createWetGroundSystem(renderer, scene, mainCamera) {
     roughness: 0.78,
   });
   const curb = new THREE.Mesh(curbGeo, curbMat);
-  curb.position.set(3.48, 0.06, -35);
+  curb.position.set(3.48, 0.06, -49.5);
   curb.receiveShadow = true;
-  group.add(curb);
+  const southCurb = new THREE.Mesh(new THREE.BoxGeometry(22.2, 0.14, 0.26), curbMat);
+  southCurb.position.set(-7.5, 0.06, 23.0);
+  southCurb.receiveShadow = true;
+  group.add(curb, southCurb);
 
-  // Crossed alpha-tested grass & weed tufts along curb and pasture fence edge
+  // Crossed alpha-tested grass & weed tufts along curb, south apron edge and pasture fence edge
   const grassTex = createGrassTuftTexture();
   const weedGeo = new THREE.PlaneGeometry(0.36, 0.28);
   weedGeo.translate(0, 0.14, 0);
@@ -493,14 +496,19 @@ function createWetGroundSystem(renderer, scene, mainCamera) {
     roughness: 0.9,
   });
   applyWindSway(weedMat, 0.032);
-  const weedSpots = 130;
+  const weedSpots = 165;
   const weeds = new THREE.InstancedMesh(weedGeo, weedMat, weedSpots * 2);
   let wIdx = 0;
   for (let i = 0; i < weedSpots; i++) {
-    const onFence = i >= 85;
-    const zPos = onFence ? (16 - (i - 85) * 1.6) : (18 - i * 0.95 + Math.sin(i * 3.1) * 0.3);
-    const xPos = onFence ? (11.45 + Math.sin(i * 4.3) * 0.3) : (3.36 + Math.sin(i * 7.7) * 0.1);
-    const sc = (onFence ? 1.15 : 0.72) + (i % 4) * 0.16;
+    const onFence = i >= 85 && i < 130;
+    const onSouth = i >= 130;
+    const zPos = onSouth
+      ? (48 - (i - 130) * 1.15)
+      : (onFence ? (44 - (i - 85) * 2.1) : (22 - i * 0.95 + Math.sin(i * 3.1) * 0.3));
+    const xPos = onSouth
+      ? (i % 2 === 0 ? 3.36 : 11.45) + Math.sin(i * 5.2) * 0.14
+      : (onFence ? (11.45 + Math.sin(i * 4.3) * 0.3) : (3.36 + Math.sin(i * 7.7) * 0.1));
+    const sc = (onFence ? 1.15 : 0.78) + (i % 4) * 0.16;
     const baseRot = i * 1.13;
 
     for (let c = 0; c < 2; c++) {
@@ -514,7 +522,7 @@ function createWetGroundSystem(renderer, scene, mainCamera) {
   group.add(weeds);
 
   // 3. Expanded Walkable East Pasture & Distant Rolling Field (x = +11.5 to +146.5)
-  const pastureGeo = new THREE.PlaneGeometry(135, 240, 32, 32);
+  const pastureGeo = new THREE.PlaneGeometry(135, 340, 32, 32);
   pastureGeo.rotateX(-Math.PI / 2);
   const posAttr = pastureGeo.attributes.position;
   for (let i = 0; i < posAttr.count; i++) {
@@ -526,7 +534,7 @@ function createWetGroundSystem(renderer, scene, mainCamera) {
     posAttr.setY(i, Math.max(0, h));
   }
   pastureGeo.computeVertexNormals();
-  const pastureTex = createPastureGroundTexture(22, 34);
+  const pastureTex = createPastureGroundTexture(28, 48);
   const pastureMat = new THREE.MeshStandardMaterial({
     map: pastureTex.map,
     bumpMap: pastureTex.bumpMap,
@@ -536,15 +544,23 @@ function createWetGroundSystem(renderer, scene, mainCamera) {
     metalness: 0.02,
   });
   const pastureMesh = new THREE.Mesh(pastureGeo, pastureMat);
-  pastureMesh.position.set(79.0, 0.01, -45);
+  pastureMesh.position.set(79.0, 0.01, -10);
   pastureMesh.receiveShadow = true;
   group.add(pastureMesh);
 
+  // Full 360-degree continuous valley floor sealing all directions up to mountain ridgeline
+  const valleyGeo = new THREE.CircleGeometry(195, 48);
+  valleyGeo.rotateX(-Math.PI / 2);
+  const valleyBase = new THREE.Mesh(valleyGeo, pastureMat);
+  valleyBase.position.set(0, -0.015, -15);
+  valleyBase.receiveShadow = true;
+  group.add(valleyBase);
+
   // Also grass behind gas station & radio hill on west side (x = -109 to -14)
-  const backGrassGeo = new THREE.PlaneGeometry(95, 240);
+  const backGrassGeo = new THREE.PlaneGeometry(95, 340);
   backGrassGeo.rotateX(-Math.PI / 2);
   const backGrass = new THREE.Mesh(backGrassGeo, pastureMat);
-  backGrass.position.set(-61.5, -0.008, -45);
+  backGrass.position.set(-61.5, -0.006, -10);
   backGrass.receiveShadow = true;
   group.add(backGrass);
 
@@ -631,7 +647,7 @@ function createStreetlights() {
   const bulbGeo = new THREE.SphereGeometry(0.12, 14, 10);
   bulbGeo.scale(1.4, 0.45, 0.75);
 
-  const zPositions = [-5.4, -20.0, -34.5, -49.0, -64.0, -79.0, -94.0, -109.0];
+  const zPositions = [40.0, 25.0, 10.0, -5.4, -20.0, -34.5, -49.0, -64.0, -79.0, -94.0, -109.0];
   const lights = [];
 
   // Soft feathered volumetric amber mist cone beneath nearest streetlights
@@ -677,7 +693,7 @@ function createStreetlights() {
 
     const pole = new THREE.Mesh(poleGeo, poleMat);
     pole.position.y = 2.825;
-    pole.castShadow = idx < 3;
+    pole.castShadow = zp <= -5.4 && zp >= -34.5;
     const baseCollar = new THREE.Mesh(baseCollarGeo, poleMat);
     baseCollar.position.y = 0.225;
     poleGroup.add(pole, baseCollar);
@@ -698,15 +714,15 @@ function createStreetlights() {
     halo.scale.set(2.4, 2.4, 1);
     poleGroup.add(halo);
 
-    if (idx < 5) {
+    if (zp >= -64.0) {
       const shaft = new THREE.Mesh(shaftGeo, shaftMat);
       shaft.position.set(1.65, 6.35, 0);
       poleGroup.add(shaft);
     }
 
-    // Real PointLights on the first 4 poles so the road & puddles glow authentically
-    if (idx < 4) {
-      const pl = new THREE.PointLight(0xffa952, idx === 0 ? 15 : 11, 24, 1.75);
+    // Real PointLights on the main 4 north-station poles so shader uniform limits remain safe
+    if (zp <= -5.4 && zp >= -49.0) {
+      const pl = new THREE.PointLight(0xffa952, Math.abs(zp + 5.4) < 0.2 ? 15 : 11, 24, 1.75);
       pl.position.set(1.65, 6.2, 0);
       poleGroup.add(pl);
       lights.push(pl);
@@ -788,15 +804,15 @@ function createPastureFence() {
   const postGeo = new THREE.CylinderGeometry(0.065, 0.08, 1.28, 7);
   const railGeo = new THREE.BoxGeometry(0.04, 0.08, 3.6);
 
-  const postCount = 34;
+  const postCount = 45;
   const posts = new THREE.InstancedMesh(postGeo, mat, postCount);
-  // Leave segment i === 5 (z = +0.5 to -3.0) open as a walkable farm gate
+  // Leave segment i === 16 (z = +0.5 to -3.0) open as a walkable farm gate
   const railsTop = new THREE.InstancedMesh(railGeo, mat, postCount - 1);
   const railsBot = new THREE.InstancedMesh(railGeo, mat, postCount - 1);
 
   const dummy = new THREE.Object3D();
   for (let i = 0; i < postCount; i++) {
-    const z = 18 - i * 3.5;
+    const z = 56.5 - i * 3.5;
     const tilt = Math.sin(i * 2.3) * 0.04;
     dummy.position.set(11.65, 0.62, z);
     dummy.rotation.set(tilt, 0, Math.cos(i * 1.7) * 0.04);
@@ -805,7 +821,7 @@ function createPastureFence() {
     posts.setMatrixAt(i, dummy.matrix);
 
     if (i < postCount - 1) {
-      if (i === 5) {
+      if (i === 16) {
         dummy.scale.set(0, 0, 0);
       } else {
         dummy.scale.set(1, 1, 1);
@@ -842,8 +858,8 @@ function createPastureFence() {
 
   // Thin horizontal pasture wire strands spanning around the open gate
   const wireStrands = [];
-  const wirePtsStart = 18;
-  const wirePtsEnd = 18 - (postCount - 1) * 3.5;
+  const wirePtsStart = 56.5;
+  const wirePtsEnd = 56.5 - (postCount - 1) * 3.5;
   [0.34, 0.78, 1.18].forEach((wy) => {
     wireStrands.push(11.65, wy, wirePtsStart, 11.65, wy, 0.5);
     wireStrands.push(11.65, wy, -3.0, 11.65, wy, wirePtsEnd);
@@ -1032,9 +1048,10 @@ function createPastureTrees(applyWindSway) {
       treeSpecs.push({ x, z, scale: 0.95 + (i % 4) * 0.18, rot: i * 1.75 });
     }
   }
-  // Extended South treeline (staying well clear of road x = 2..13)
+  // Extended South treeline framing both sides of the highway behind the starting area
   [
-    [-25, 32], [-18, 37], [-9, 34], [1, 39], [16, 33], [24, 38],
+    [-25, 32], [-18, 37], [-9, 34], [0, 38], [-15, 48], [-5, 53], [-21, 56],
+    [16, 33], [24, 38], [32, 31], [19, 46], [29, 52], [39, 44], [17, 59],
   ].forEach(([tx, tz], idx) => {
     treeSpecs.push({ x: tx, z: tz, scale: 1.0 + (idx % 3) * 0.16, rot: idx * 1.9 });
   });
@@ -1503,6 +1520,47 @@ function createGroundDetails() {
     decal.position.set(os.x, 0.015, os.z);
     group.add(decal);
   });
+
+  // 8. South Roadside Rest Spot behind start (wooden picnic table & station mailbox at z = 24..27)
+  const restWoodMat = new THREE.MeshStandardMaterial({
+    map: createWoodTexture('#5c4a38', 1, 1),
+    roughness: 0.88,
+  });
+  const picnic = new THREE.Group();
+  picnic.position.set(-5.5, 0, 26.8);
+  picnic.rotation.y = 0.24;
+  const tTop = new THREE.Mesh(new THREE.BoxGeometry(1.05, 0.06, 1.85), restWoodMat);
+  tTop.position.y = 0.74;
+  [-0.78, 0.78].forEach((bx) => {
+    const bench = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.05, 1.85), restWoodMat);
+    bench.position.set(bx, 0.44, 0);
+    picnic.add(bench);
+  });
+  [-0.65, 0.65].forEach((lz) => {
+    const legL = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.78, 0.08), restWoodMat);
+    legL.position.set(-0.35, 0.37, lz);
+    legL.rotation.z = -0.35;
+    const legR = legL.clone();
+    legR.position.x = 0.35;
+    legR.rotation.z = 0.35;
+    picnic.add(legL, legR);
+  });
+  picnic.add(tTop);
+  group.add(picnic);
+
+  const mailboxPost = new THREE.Mesh(new THREE.BoxGeometry(0.11, 1.18, 0.11), restWoodMat);
+  mailboxPost.position.set(2.85, 0.59, 24.4);
+  const mailboxBody = new THREE.Mesh(
+    new THREE.BoxGeometry(0.24, 0.22, 0.48),
+    new THREE.MeshStandardMaterial({ color: 0x2d3238, metalness: 0.6, roughness: 0.45 })
+  );
+  mailboxBody.position.set(2.85, 1.24, 24.4);
+  const mailboxFlag = new THREE.Mesh(
+    new THREE.BoxGeometry(0.02, 0.16, 0.05),
+    new THREE.MeshStandardMaterial({ color: 0xaa2e24, roughness: 0.5 })
+  );
+  mailboxFlag.position.set(2.98, 1.32, 24.52);
+  group.add(mailboxPost, mailboxBody, mailboxFlag);
 
   return group;
 }

@@ -608,7 +608,7 @@ function init() {
         standUpFromBench();
       } else if (onGround) {
         e.preventDefault();
-        verticalVel = 3.15;
+        verticalVel = 4.15;
         onGround = false;
       }
     } else if (e.code === 'KeyH') {
