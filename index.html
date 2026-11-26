@@ -1,0 +1,117 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>BODYCAM V3.2.1 — UNIT 4417 // SIGNAL RIDGE</title>
+  <link rel="stylesheet" href="./style.css" />
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+        "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"
+      }
+    }
+  </script>
+</head>
+<body>
+  <div id="canvas-container"></div>
+
+  <!-- Bodycam OSD / HUD -->
+  <div id="bodycam-hud" aria-hidden="true">
+    <div class="hud-corner hud-top-left">
+      <div class="hud-line hud-bold">BODYCAM &nbsp;V3.2.1</div>
+      <div class="hud-line">UNIT 4417</div>
+      <div class="hud-line" id="hud-evidence">LOG 0/12</div>
+    </div>
+
+    <div class="hud-corner hud-top-right">
+      <div class="hud-rec-row">
+        <span class="rec-dot" id="rec-dot"></span>
+        <span class="hud-bold">REC</span>
+      </div>
+      <div class="hud-line" id="hud-timestamp">2026-11-25 21:44:01</div>
+      <div class="hud-line">CAM #2 / SIGNAL RIDGE</div>
+    </div>
+
+    <div class="hud-corner hud-bottom-left">
+      <div class="hud-battery-row">
+        <span class="battery-icon"><span class="battery-fill"></span></span>
+        <span>92%</span>
+      </div>
+      <div class="hud-line">1234P</div>
+      <div class="hud-line" id="hud-pos">POS 38°</div>
+      <div class="hud-line" id="hud-zoom">ZOOM 1.0x</div>
+      <div class="hud-line">ISO 800</div>
+    </div>
+
+    <div id="em-warning" class="hidden">⚠ EM-STÖRUNG ERKANNT</div>
+
+    <div class="hud-corner hud-bottom-right">
+      <div class="audio-row">
+        <span class="audio-label">L</span>
+        <span class="audio-bars" id="audio-bars-l">
+          <i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i>
+        </span>
+      </div>
+      <div class="audio-row">
+        <span class="audio-label">R</span>
+        <span class="audio-bars" id="audio-bars-r">
+          <i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i>
+        </span>
+      </div>
+    </div>
+  </div>
+
+  <!-- Explore hint, pointer-lock crosshair, interaction prompt, photo preview & status toast -->
+  <div id="explore-hint">
+    Klick: Umschauen · WASD: Gehen · Shift: Sprint · F: Licht · E: Aktion · P: Foto · Mausrad: Zoom
+  </div>
+  <div id="crosshair" class="hidden" aria-hidden="true"></div>
+  <div id="interact-prompt" class="hidden" aria-live="polite"></div>
+  <div id="event-toast" class="hidden" aria-live="polite"></div>
+  <div id="shutter-flash" class="hidden" aria-hidden="true"></div>
+  <div id="photo-preview" class="hidden">
+    <img id="photo-img" alt="Bodycam Snapshot" />
+    <span id="photo-caption">BEWEISFOTO GESPEICHERT</span>
+  </div>
+
+  <!-- Minimal Translucent Control Bar -->
+  <div id="control-bar">
+    <div class="controls-top">
+      <div class="controls-left">
+        <button id="btn-play" class="ctrl-btn" title="Play / Pause">❚❚ Pause</button>
+        <button id="btn-replay" class="ctrl-btn" title="Restart Sequence">↺ Restart</button>
+        <span class="time-readout" id="time-readout">00:00 / 01:12</span>
+      </div>
+
+      <div class="controls-right">
+        <button id="btn-audio" class="ctrl-btn" title="Toggle Web Audio Soundscape">🔇 Audio Off</button>
+        <button id="btn-mode" class="ctrl-btn active" title="Switch Camera Mode">🕹 Frei begehbar</button>
+        <button id="btn-flashlight" class="ctrl-btn explore-only" title="Taschenlampe (F)">🔦 Licht</button>
+        <button id="btn-photo" class="ctrl-btn explore-only" title="Beweisfoto aufnehmen (P)">📷 Foto</button>
+        <button id="btn-lightning" class="ctrl-btn explore-only" title="Blitz auslösen (L)">⚡ Blitz</button>
+        <button id="btn-ufo" class="ctrl-btn explore-only" title="UFO-Entführung starten (U)">🛸 UFO</button>
+        <button id="btn-hud-toggle" class="ctrl-btn" title="Toggle HUD (H)">HUD</button>
+      </div>
+    </div>
+
+    <div class="timeline-wrap">
+      <input id="timeline-slider" type="range" min="0" max="72" step="0.05" value="0" aria-label="Timeline Scrub" />
+      <div class="chapter-markers">
+        <button class="chapter-dot" data-time="0" title="00:00 Forecourt">Start</button>
+        <button class="chapter-dot" data-time="5" title="00:05 Signal Ridge Sign">Sign</button>
+        <button class="chapter-dot" data-time="10" title="00:10 Sky Orb">Orb</button>
+        <button class="chapter-dot" data-time="18.5" title="00:18 Passing Car">Car</button>
+        <button class="chapter-dot" data-time="28" title="00:28 Storefront & Van">Shop</button>
+        <button class="chapter-dot" data-time="41.7" title="00:42 Lightning Strike">⚡</button>
+        <button class="chapter-dot" data-time="48.5" title="00:48 UFO Approach">UFO</button>
+        <button class="chapter-dot" data-time="55" title="00:55 Cow Abduction">Beam</button>
+        <button class="chapter-dot" data-time="61" title="01:01 Departure">Exit</button>
+      </div>
+    </div>
+  </div>
+
+  <script type="module" src="./js/main.js"></script>
+</body>
+</html>
