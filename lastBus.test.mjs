@@ -1,0 +1,36 @@
+import assert from 'node:assert/strict';
+import {stop,service} from './js/lastBus.js';
+import {layout} from './js/layout.js';
+import {plan} from './js/route.js';
+import {roadX} from './js/terrain.js';
+let saved;
+const store={getItem:()=>saved,setItem:(_,v)=>saved=v,removeItem:()=>saved=null};
+const bus=service(store),world=layout();
+assert(!bus.ticket&&!bus.active);
+assert(!bus.take());
+assert(!bus.tick(1));
+bus.call();
+let arrived=0,leaving=0;
+for(let i=0;i<301;i++){
+  const frame=bus.tick(.1);
+  if(!frame)continue;
+  assert.equal(frame.x,roadX(frame.z));
+  assert(world.open(frame.x,frame.z));
+  assert(frame.opacity>=0&&frame.opacity<=1);
+  if(frame.arrived)arrived++;
+  if(frame.leaving)leaving++;
+  if(frame.waiting)assert.equal(frame.z,-39);
+}
+assert.equal(arrived,1);assert.equal(leaving,1);
+assert(!bus.ticket&&!bus.active);
+bus.call();bus.tick(5);bus.call();
+assert(!bus.take());assert(bus.tick(3).waiting);
+assert(bus.take());assert(!bus.take());
+assert(bus.tick(2).leaving);
+assert(service(store).ticket);
+bus.reset();assert(!service(store).ticket&&!bus.active);
+const local=service({getItem(){throw Error()},setItem(){throw Error()}});
+local.call();local.tick(7);assert(local.take());
+const end=plan(world,{x:0,z:27,y:world.floor(0,27)},stop).at(-1);
+assert(Math.hypot(stop.x-end.x,stop.z-end.z)<3.1);
+console.log('Bus route, arrival, missed departure, replay and ticket OK');

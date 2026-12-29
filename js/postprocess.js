@@ -1,3 +1,5 @@
+import {configureOcclusion} from './occlusion.js';
+import {configureBuffers} from './frameBudget.js';
 import * as THREE from 'three';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
@@ -9,8 +11,10 @@ import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 const BodycamShader = {
   uniforms: {
     tDiffuse: { value: null },
+    uSimpleLens: { value: false },
     uTime: { value: 0 },
     uGlitch: { value: 0 },
+    uDepthTint: { value: 0 },
     uFade: { value: 0 },
     uBarrel: { value: -0.055 },
     uAspect: { value: 1.777 },
@@ -24,8 +28,10 @@ const BodycamShader = {
   `,
   fragmentShader: /* glsl */ `
     uniform sampler2D tDiffuse;
+    uniform bool uSimpleLens;
     uniform float uTime;
     uniform float uGlitch;
+    uniform float uDepthTint;
     uniform float uFade;
     uniform float uBarrel;
     uniform float uAspect;
@@ -62,7 +68,7 @@ const BodycamShader = {
       float dist = length(d);
       if (dist > r) return vec3(0.0);
 
-      float mask = smoothstep(r, r * 0.35, dist) * edgeMask;
+      float mask = (1.0 - smoothstep(r * 0.35, r, dist)) * edgeMask;
       vec2 refr = normalize(d + 0.0001) * (dist / r) * mask * 0.014;
       float glint = pow(max(0.0, 1.0 - dist / r), 2.5) * mask * 0.04;
       return vec3(refr, glint);
@@ -72,36 +78,44 @@ const BodycamShader = {
       vec2 uv = barrelDistort(vUv, uBarrel);
 
       // Subtle horizontal scan tearing during glitch moments
-      float slice = floor(uv.y * 42.0 + uTime * 19.0);
-      float tearChance = step(1.0 - uGlitch * 0.65, rand(vec2(slice, floor(uTime * 28.0))));
-      float tearOffset = (rand(vec2(slice * 3.1, uTime)) - 0.5) * 0.08 * uGlitch * tearChance;
-      uv.x += tearOffset;
+      if (uGlitch > 0.0) {
+        float slice = floor(uv.y * 42.0 + uTime * 19.0);
+        float tearChance = step(1.0 - uGlitch * 0.65, rand(vec2(slice, floor(uTime * 28.0))));
+        float tearOffset = (rand(vec2(slice * 3.1, uTime)) - 0.5) * 0.08 * uGlitch * tearChance;
+        uv.x += tearOffset;
+      }
 
       if (uv.x < 0.0 || uv.x > 1.0 || uv.y < 0.0 || uv.y > 1.0) {
         gl_FragColor = vec4(0.0, 0.0, 0.0, 1.0);
         return;
       }
 
-      vec3 drop = lensDropletOffset(uv, uTime);
+      if(uDepthTint>0.){
+        uv+=uDepthTint*.0024*vec2(sin(uv.y*37.+uTime*1.7),cos(uv.x*31.+uTime));
+      }
+      vec3 drop = lensDropletOffset(uv, uTime)*(1.-uDepthTint);
       vec2 sampleUv = clamp(uv - drop.xy, 0.0, 1.0);
 
-      // Edge + glitch chromatic aberration
-      vec2 centered = sampleUv - 0.5;
-      float radial = dot(centered, centered);
-      float chroma = 0.0014 * radial + uGlitch * 0.011;
+      // Uniform branches allow live profile changes without recompiling.
+      // Keep the signal interference visible even on the speed profile.
+      vec3 col = texture2D(tDiffuse, sampleUv).rgb;
+      if (!uSimpleLens || uGlitch > 0.0) {
+        vec2 centered = sampleUv - 0.5;
+        float chroma = 0.0014 * dot(centered, centered) + uGlitch * 0.011;
+        col.r = texture2D(tDiffuse, clamp(sampleUv + vec2(chroma, 0.0), 0.0, 1.0)).r;
+        col.b = texture2D(tDiffuse, clamp(sampleUv - vec2(chroma, 0.0), 0.0, 1.0)).b;
+      }
+      col += drop.z;
 
-      float r = texture2D(tDiffuse, clamp(sampleUv + vec2(chroma, 0.0), 0.0, 1.0)).r;
-      float g = texture2D(tDiffuse, sampleUv).g;
-      float b = texture2D(tDiffuse, clamp(sampleUv - vec2(chroma, 0.0), 0.0, 1.0)).b;
-      vec3 col = vec3(r, g, b) + drop.z;
-
-      // Subtle horizontal anamorphic lens halation on bright emissive highlights
-      vec3 h1 = texture2D(tDiffuse, clamp(sampleUv + vec2(0.012, 0.0), 0.0, 1.0)).rgb
-              + texture2D(tDiffuse, clamp(sampleUv - vec2(0.012, 0.0), 0.0, 1.0)).rgb;
-      vec3 h2 = texture2D(tDiffuse, clamp(sampleUv + vec2(0.026, 0.0), 0.0, 1.0)).rgb
-              + texture2D(tDiffuse, clamp(sampleUv - vec2(0.026, 0.0), 0.0, 1.0)).rgb;
-      vec3 brightStreak = max(h1 * 0.5 - 0.72, 0.0) * 0.16 + max(h2 * 0.5 - 0.76, 0.0) * 0.11;
-      col += brightStreak * vec3(0.88, 0.94, 1.08);
+      if (!uSimpleLens) {
+        // Subtle horizontal anamorphic lens halation on bright emissive highlights
+        vec3 h1 = texture2D(tDiffuse, clamp(sampleUv + vec2(0.012, 0.0), 0.0, 1.0)).rgb
+                + texture2D(tDiffuse, clamp(sampleUv - vec2(0.012, 0.0), 0.0, 1.0)).rgb;
+        vec3 h2 = texture2D(tDiffuse, clamp(sampleUv + vec2(0.026, 0.0), 0.0, 1.0)).rgb
+                + texture2D(tDiffuse, clamp(sampleUv - vec2(0.026, 0.0), 0.0, 1.0)).rgb;
+        vec3 brightStreak = max(h1 * 0.5 - 0.72, 0.0) * 0.16 + max(h2 * 0.5 - 0.76, 0.0) * 0.11;
+        col += brightStreak * vec3(0.88, 0.94, 1.08);
+      }
 
       // Subtle filmic split-tone grading (cool slate shadows, warm amber highlights) & soft S-curve
       float lum = dot(col, vec3(0.2126, 0.7152, 0.0722));
@@ -117,9 +131,14 @@ const BodycamShader = {
       col += grain - scan;
 
       // Subtle corner vignette
-      float vig = smoothstep(0.95, 0.34, length(uv - 0.5));
+      float vig = 1.0 - smoothstep(0.34, 0.95, length(uv - 0.5));
       col *= mix(0.68, 1.0, vig);
 
+      if(uDepthTint>0.){
+        float shafts=pow(.5+.5*sin(uv.x*41.+sin(uv.x*16.+uTime*.7)+uv.y*2.),4.);
+        vec3 submerged=col*vec3(.49,.84,.88)+vec3(.015,.09,.11)*(1.+shafts*uv.y);
+        col=mix(col,submerged,uDepthTint);
+      }
       // End sequence blackout fade
       col *= (1.0 - clamp(uFade, 0.0, 1.0));
 
@@ -128,24 +147,24 @@ const BodycamShader = {
   `,
 };
 
-export function createPostProcessing(renderer, scene, camera) {
+export function createPostProcessing(renderer, scene, camera, initial) {
   const width = window.innerWidth;
   const height = window.innerHeight;
   const dpr = renderer.getPixelRatio();
 
-  // 4x WebGL2 MSAA render target eliminates jagged aliasing on wires, fences, poles, and edges
+  // 2x WebGL2 MSAA render target eliminates jagged aliasing on wires, fences, poles, and edges
   const msaaTarget = new THREE.WebGLRenderTarget(
     Math.floor(width * dpr),
     Math.floor(height * dpr),
     {
       type: THREE.HalfFloatType,
-      samples: renderer.capabilities.isWebGL2 ? 4 : 0,
+      samples: initial.samples,
     }
   );
 
   const composer = new EffectComposer(renderer, msaaTarget);
-  composer.setPixelRatio(dpr);
-  composer.setSize(width, height);
+  // Pass physical pixels consistently so a density change only resizes once.
+  composer.setPixelRatio(1);
 
   const renderPass = new RenderPass(scene, camera);
   composer.addPass(renderPass);
@@ -158,7 +177,7 @@ export function createPostProcessing(renderer, scene, camera) {
     distanceExponent: 1.8,
     thickness: 1.0,
     scale: 1.1,
-    samples: 12,
+    samples: 8,
     distanceFallOff: 1.0,
     screenSpaceRadius: false,
   });
@@ -169,44 +188,24 @@ export function createPostProcessing(renderer, scene, camera) {
     radius: 4,
     radiusExponent: 1,
     rings: 2,
-    samples: 12,
+    samples: 8,
   });
   composer.addPass(gtaoPass);
 
-  // Restrict GTAO depth/normal pass strictly to opaque solid world geometry so
-  // additive glow sprites, mist billboards, rain, beams, glass & sky never cast AO boxes
-  const origRenderOverride = gtaoPass.renderOverride.bind(gtaoPass);
-  gtaoPass.renderOverride = (r, overrideMaterial, renderTarget, clearColor, clearAlpha) => {
-    const hidden = [];
-    scene.traverse((obj) => {
-      if (!obj.visible) return;
-      if (
-        obj.isSprite ||
-        obj.isPoints ||
-        obj.isLine ||
-        (obj.isMesh && obj.material && !Array.isArray(obj.material) && (
-          obj.material.transparent ||
-          obj.material.alphaTest > 0 ||
-          obj.material.depthWrite === false ||
-          obj.material.side === THREE.BackSide
-        ))
-      ) {
-        obj.visible = false;
-        hidden.push(obj);
-      }
-    });
-    origRenderOverride(r, overrideMaterial, renderTarget, clearColor, clearAlpha);
-    for (let i = 0; i < hidden.length; i++) {
-      hidden[i].visible = true;
-    }
-  };
+  configureOcclusion(gtaoPass);
 
   const bloomPass = new UnrealBloomPass(
     new THREE.Vector2(width, height),
-    0.4,  // strength
+    0.18,  // strength
     0.65, // radius
     0.74  // threshold
   );
+  // Keep tiny specular peaks from flooding the blurred light buffer.
+  const filter=bloomPass.materialHighPassFilter;
+  filter.fragmentShader=filter.fragmentShader.replace('float v = luminance( texel.xyz );',`
+    float v = luminance(texel.xyz);
+    texel.rgb *= min(1.0, 4.0/max(v,.001));
+  `);
   composer.addPass(bloomPass);
 
   const outputPass = new OutputPass();
@@ -215,7 +214,6 @@ export function createPostProcessing(renderer, scene, camera) {
   const bodycamPass = new ShaderPass(BodycamShader);
   bodycamPass.uniforms.uAspect.value = width / Math.max(1, height);
   composer.addPass(bodycamPass);
-  composer.setSize(width, height);
 
   let extraGlitch = 0;
 
@@ -223,7 +221,8 @@ export function createPostProcessing(renderer, scene, camera) {
     extraGlitch = THREE.MathUtils.clamp(val, 0, 1);
   }
 
-  function update(t, elapsed) {
+  function update(t, elapsed, immersion=0) {
+    bodycamPass.uniforms.uDepthTint.value=immersion;
     bodycamPass.uniforms.uTime.value = elapsed;
 
     let glitch = extraGlitch;
@@ -240,12 +239,13 @@ export function createPostProcessing(renderer, scene, camera) {
     bodycamPass.uniforms.uFade.value = fade;
   }
 
-  function resize(w, h) {
-    composer.setSize(w, h);
-    gtaoPass.setSize(w, h);
-    bloomPass.setSize(w, h);
-    bodycamPass.uniforms.uAspect.value = w / Math.max(1, h);
+  const buffers=configureBuffers(composer,gtaoPass,bloomPass,initial);
+  function resize(w,h,config) {
+    buffers.resize(w,h,config);
+    bodycamPass.uniforms.uSimpleLens.value=!!config.simpleLens;
+    bodycamPass.uniforms.uAspect.value=w/Math.max(1,h);
   }
 
-  return { composer, update, setExtraGlitch, resize };
+  resize(width,height,initial);
+  return {composer, update, setExtraGlitch, resize,prepare:buffers.prepare,ao:gtaoPass};
 }

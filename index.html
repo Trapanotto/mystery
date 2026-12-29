@@ -1,118 +1,186 @@
-<!DOCTYPE html>
-<html lang="en">
-<head>
-  <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>BODYCAM V3.2.1 — UNIT 4417 // SIGNAL RIDGE</title>
-  <link rel="stylesheet" href="./style.css" />
-  <script type="importmap">
-    {
-      "imports": {
-        "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
-        "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/",
-        "./js/environment.js": "./js/environment.js?v=8"
-      }
-    }
-  </script>
-</head>
+<!doctype html>
+<html lang="de">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>The Reservoir • Unit 4417</title>
+<link rel="stylesheet" href="style.css">
 <body>
-  <div id="canvas-container"></div>
-
-  <!-- Bodycam OSD / HUD -->
-  <div id="bodycam-hud" aria-hidden="true">
-    <div class="hud-corner hud-top-left">
-      <div class="hud-line hud-bold">BODYCAM &nbsp;V3.2.1</div>
-      <div class="hud-line">UNIT 4417</div>
-      <div class="hud-line" id="hud-evidence">LOG 0/12</div>
-    </div>
-
-    <div class="hud-corner hud-top-right">
-      <div class="hud-rec-row">
-        <span class="rec-dot" id="rec-dot"></span>
-        <span class="hud-bold">REC</span>
-      </div>
-      <div class="hud-line" id="hud-timestamp">2026-11-25 21:44:01</div>
-      <div class="hud-line">CAM #2 / SIGNAL RIDGE</div>
-    </div>
-
-    <div class="hud-corner hud-bottom-left">
-      <div class="hud-battery-row">
-        <span class="battery-icon"><span class="battery-fill"></span></span>
-        <span>92%</span>
-      </div>
-      <div class="hud-line">1234P</div>
-      <div class="hud-line" id="hud-pos">POS 38°</div>
-      <div class="hud-line" id="hud-zoom">ZOOM 1.0x</div>
-      <div class="hud-line">ISO 800</div>
-    </div>
-
-    <div id="em-warning" class="hidden">⚠ EM-STÖRUNG ERKANNT</div>
-
-    <div class="hud-corner hud-bottom-right">
-      <div class="audio-row">
-        <span class="audio-label">L</span>
-        <span class="audio-bars" id="audio-bars-l">
-          <i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i>
-        </span>
-      </div>
-      <div class="audio-row">
-        <span class="audio-label">R</span>
-        <span class="audio-bars" id="audio-bars-r">
-          <i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i>
-        </span>
-      </div>
-    </div>
+<script type="importmap">{"imports":{"three":"./vendor/three.js","three/addons/":"./vendor/addons/"}}</script>
+<section id="startup" aria-labelledby="location">
+  <div>
+    <small>WERK 04 &nbsp; / &nbsp; EINHEIT 4417</small>
+    <h1 id="location">Altgrund</h1>
+    <progress id="loadBar" aria-label="Ladefortschritt"></progress>
+    <p id="loadStage" role="status">Funkverbindung wird aufgebaut …</p>
+    <button id="retry" hidden>Erneut laden</button>
   </div>
-
-  <!-- Explore hint, pointer-lock crosshair, interaction prompt, photo preview & status toast -->
-  <div id="explore-hint">
-    Klick: Umschauen · WASD: Gehen · Shift: Sprint · F: Licht · E: Aktion · P: Foto · Mausrad: Zoom
+</section>
+<header><span><i></i> REC &nbsp; / &nbsp; UNIT 4417</span><span id="time"></span></header>
+<div id="guidance">
+<div id="objective"></div>
+<div id="bearing" hidden></div>
+<div id="onboarding" role="status" hidden></div>
+</div>
+<dialog id="receiver" aria-labelledby="radioTitle">
+  <small></small>
+  <h1 id="radioTitle">Kurzwelle</h1>
+  <div class="dial">
+    <output for="frequency"></output>
+    <div class="scale" aria-hidden="true"><span>4200</span><span>4400</span><span>4600</span></div>
+    <input id="frequency" type="range" min="4200" max="4600" value="4380" aria-label="Frequenz in Kilohertz" autofocus>
+    <label>Signal <meter min="0" max="1" value="0"></meter> <span id="strength"></span></label>
   </div>
-  <div id="crosshair" class="hidden" aria-hidden="true"></div>
-  <div id="interact-prompt" class="hidden" aria-live="polite"></div>
-  <div id="event-toast" class="hidden" aria-live="polite"></div>
-  <div id="shutter-flash" class="hidden" aria-hidden="true"></div>
-  <div id="photo-preview" class="hidden">
-    <img id="photo-img" alt="Bodycam Snapshot" />
-    <span id="photo-caption">BEWEISFOTO GESPEICHERT</span>
+  <blockquote aria-live="polite"></blockquote>
+  <div class="actions"><button id="capture">Aufzeichnen · E</button><button id="radioOff">Zurück · R</button></div>
+</dialog>
+<dialog id="pause" aria-labelledby="pauseTitle">
+  <small>WERK 04 &nbsp; / &nbsp; EINHEIT 4417</small>
+  <h1 id="pauseTitle">Einsatz pausiert</h1>
+  <p id="pauseGoal"></p>
+  <div id="checkpoint"><span id="locationState"></span><button id="returnStart" title="Hinweise und Fotos bleiben erhalten">Zum Startpunkt</button></div>
+  <details id="manual">
+    <summary>Feldhandbuch · F1</summary>
+    <label><input type="checkbox" id="tips"> Einstiegshilfe anzeigen</label>
+    <dl>
+      <dt>← ↑ ↓ →</dt><dd>Mit den Pfeiltasten umsehen. Im Sucher mit I und K nach oben und unten schauen. Pos1 richtet den Blick waagerecht aus.</dd>
+      <dt>Q halten</dt><dd>Goldene Pfeile zeigen den Fußweg. Q dreht dich zur nächsten Kurve, mit W gehst du. Bei Umwegen wird die Route neu berechnet. Ohne berechneten Weg zeigt Q direkt zur Marke.</dd>
+      <dt>W A S D · ⇧</dt><dd>Gehen und sprinten. Klicke zum Umschauen ins Bild. Ohne Maussperre bei gedrückter Taste ziehen.</dd>
+      <dt>E · F</dt><dd>Nahe Gegenstände untersuchen und Taschenlampe schalten. Der erste Funkspruch wartet im Werk. Gehe durch die offene Halle und links ins Büro.</dd>
+      <dt>G · M</dt><dd>Weg zum aktuellen Einsatzort zeigen oder Karte öffnen. Klicke auf die Karte für eine eigene Marke. M schließt sie.</dd>
+      <dt>1–4 · B</dt><dd>Auf der Karte Einsatzort wählen. B zeigt nahe oder ausgewählte Wohnhäuser mit beiden Etagen. Entf löscht die Marke.</dd>
+      <dt>J · 1–4</dt><dd>Im Protokoll zwischen Einsatz, Funk, Lotte und Fotos wechseln. Die Pfeilschaltflächen öffnen den Weg zum jeweiligen Ziel.</dd>
+      <dt>R · ← →</dt><dd>Am Funkgerät die Kurzwelle öffnen. Frequenz mit den Pfeiltasten einstellen und mit E aufzeichnen. Gefundene Meldungen können neue Aktionen freischalten.</dd>
+      <dt>C · X · H</dt><dd>Sucher ein- und ausschalten, Entfernung messen oder Anzeigen ausblenden. Mausrad und ↑ ↓ zoomen, 0 setzt den Zoom zurück.</dd>
+      <dt>P</dt><dd>Foto als JPG herunterladen und eine kleinere Kopie im lokalen Archiv behalten.</dd>
+      <dt>F3</dt><dd>Bildrate, Auflösung und Renderaufwand einblenden. P95 zeigt die Zeit, die 95 % der Bilder höchstens brauchten. Die GPU-Zeit hängt von der Browserunterstützung ab.</dd>
+      <dt>Esc</dt><dd>Pausieren und Grafik einstellen. „Zum Startpunkt“ behält Hinweise und Fotos. „Neuer Einsatz“ im Protokoll löscht den Fortschritt nach Bestätigung.</dd>
+    </dl>
+  </details>
+  <details id="controls">
+    <summary>Blick und Bewegung</summary>
+    <label>Maus <input id="mouseSpeed" type="range" min="25" max="200" step="5"><output for="mouseSpeed"></output></label>
+    <label>Pfeiltasten <input id="turnSpeed" type="range" min="25" max="200" step="5"><output for="turnSpeed"></output></label>
+    <label><input type="checkbox" id="invert"> Vertikale Mausbewegung umkehren</label>
+    <label><input type="checkbox" id="bob"> Kopfbewegung beim Gehen</label>
+  </details>
+  <fieldset id="graphics" aria-describedby="qualityHint">
+    <legend>Grafik</legend>
+    <label><input type="radio" name="quality" value="auto">Automatisch</label>
+    <label><input type="radio" name="quality" value="speed">Leistung</label>
+    <label><input type="radio" name="quality" value="detail">Details</label>
+  </fieldset>
+  <label><input id="flashes" type="checkbox"> Gewitterblitze anzeigen</label>
+  <label id="meterOption"><input id="meterToggle" type="checkbox"> Bildrate und Renderzeiten anzeigen · F3</label>
+  <p id="qualityHint" aria-live="polite"></p>
+  <div class="actions"><button id="continue" autofocus>Weiter · Esc</button><button id="notes">Protokoll · J</button></div>
+</dialog>
+<dialog id="dispatch" aria-labelledby="dispatchTitle">
+  <small>4313 kHz　/　16. X. 1962　/　23:47</small>
+  <h1 id="dispatchTitle">Die letzte Fahrt</h1>
+  <p>„Fahrer 4417, hier Leitstelle. Drei Leute sitzen im Wagen. Unten am Kirchplatz blinkt noch eine Lampe. Die Straße hält nur eine Fahrt. Wohin sollen wir sie schicken?“</p>
+  <form>
+    <label><input required type="radio" name="route" value="ridge"> <b>Über die Passhöhe</b><br>Die drei Fahrgäste sofort in Sicherheit bringen.</label>
+    <label><input type="radio" name="route" value="village"> <b>Zurück nach Altgrund</b><br>Den letzten Menschen am Kirchplatz suchen.</label>
+    <p>Der Funkspruch bleibt für diesen Einsatz verbindlich.</p>
+    <button type="submit" id="sendOrder">Bericht senden</button>
+    <button type="button" id="later">Später</button>
+  </form>
+</dialog>
+<dialog id="journal" aria-labelledby="journalTitle">
+  <small>WERK 04 &nbsp; / &nbsp; EINHEIT 4417</small>
+  <h1 id="journalTitle">Einsatzprotokoll</h1>
+  <div role="tablist" aria-label="Protokollseiten">
+    <button role="tab" id="tab0" aria-controls="page0">Einsatz</button>
+    <button role="tab" id="tab1" aria-controls="page1">Funk</button>
+    <button role="tab" id="tab2" aria-controls="page2">Lotte</button>
+    <button role="tab" id="tab3" aria-controls="page3">Fotos</button>
   </div>
-
-  <!-- Minimal Translucent Control Bar -->
-  <div id="control-bar">
-    <div class="controls-top">
-      <div class="controls-left">
-        <button id="btn-play" class="ctrl-btn" title="Play / Pause">❚❚ Pause</button>
-        <button id="btn-replay" class="ctrl-btn" title="Restart Sequence">↺ Restart</button>
-        <span class="time-readout" id="time-readout">00:00 / 01:12</span>
-      </div>
-
-      <div class="controls-right">
-        <button id="btn-audio" class="ctrl-btn" title="Toggle Web Audio Soundscape">🔇 Audio Off</button>
-        <button id="btn-mode" class="ctrl-btn active" title="Switch Camera Mode">🕹 Frei begehbar</button>
-        <button id="btn-flashlight" class="ctrl-btn explore-only" title="Taschenlampe (F)">🔦 Licht</button>
-        <button id="btn-photo" class="ctrl-btn explore-only" title="Beweisfoto aufnehmen (P)">📷 Foto</button>
-        <button id="btn-lightning" class="ctrl-btn explore-only" title="Blitz auslösen (L)">⚡ Blitz</button>
-        <button id="btn-ufo" class="ctrl-btn explore-only" title="UFO-Entführung starten (U)">🛸 UFO</button>
-        <button id="btn-hud-toggle" class="ctrl-btn" title="Toggle HUD (H)">HUD</button>
-      </div>
+  <section role="tabpanel" id="page0" aria-labelledby="tab0" tabindex="0" hidden>
+    <div class="routes" aria-label="Auf der Karte anzeigen"></div>
+  <article id="receipt" hidden></article>
+  <ol id="entries"></ol>
+  <details id="notices"><summary>Räumungsakten</summary><button id="nextNotice" hidden></button>
+    <button id="busRoute" hidden>↗ Letzten Bus rufen · Haltestelle</button>
+    <article id="ticket" hidden><b>ALTGRUND　→　WERK 04</b><br>16. X. 1962　23:47　·　Nr. 313<hr>Rückfahrt für Einheit 4417 · <b id="punches"></b>
+    <section id="returnNote"></section><button id="returnRoute"></button></article>
+    <div></div></details>
+  <p id="outcome"></p>
+  <p id="flightTask" hidden></p>
+  </section>
+  <section role="tabpanel" id="page1" aria-labelledby="tab1" tabindex="0" hidden>
+    <div class="routes" aria-label="Auf der Karte anzeigen"></div>
+  <p id="radioHelp">Am Funkgerät in Werk 04 öffnet R die Kurzwelle. Stimme den Empfänger ab und speichere Meldungen mit E.</p>
+  <details id="messages" hidden>
+    <summary></summary>
+    <div></div>
+  </details>
+  </section>
+  <section role="tabpanel" id="page2" aria-labelledby="tab2" tabindex="0" hidden>
+    <div class="routes" aria-label="Auf der Karte anzeigen"></div>
+  <details id="echoes">
+    <summary id="echoTitle"></summary>
+    <p id="exposureNote" hidden></p>
+    <div id="echoNotes"></div>
+  </details>
+  </section>
+  <section role="tabpanel" id="page3" aria-labelledby="tab3" tabindex="0" hidden>
+    <div class="routes" aria-label="Auf der Karte anzeigen"></div>
+  <p id="glassNote" hidden></p>
+  <details id="series">
+    <summary>Die sechste Person</summary>
+    <div></div>
+    <div></div>
+  </details>
+  <details id="archive" hidden>
+    <summary>Fotoarchiv</summary>
+    <img alt="">
+    <p aria-live="polite"></p>
+    <div>
+      <button aria-label="Vorheriges Foto">←</button>
+      <a download>Abzug speichern</a>
+      <button aria-label="Nächstes Foto">→</button>
     </div>
-
-    <div class="timeline-wrap">
-      <input id="timeline-slider" type="range" min="0" max="72" step="0.05" value="0" aria-label="Timeline Scrub" />
-      <div class="chapter-markers">
-        <button class="chapter-dot" data-time="0" title="00:00 Forecourt">Start</button>
-        <button class="chapter-dot" data-time="5" title="00:05 Signal Ridge Sign">Sign</button>
-        <button class="chapter-dot" data-time="10" title="00:10 Sky Orb">Orb</button>
-        <button class="chapter-dot" data-time="18.5" title="00:18 Passing Car">Car</button>
-        <button class="chapter-dot" data-time="28" title="00:28 Storefront & Van">Shop</button>
-        <button class="chapter-dot" data-time="41.7" title="00:42 Lightning Strike">⚡</button>
-        <button class="chapter-dot" data-time="48.5" title="00:48 UFO Approach">UFO</button>
-        <button class="chapter-dot" data-time="55" title="00:55 Cow Abduction">Beam</button>
-        <button class="chapter-dot" data-time="61" title="01:01 Departure">Exit</button>
-      </div>
-    </div>
-  </div>
-
-  <script type="module" src="./js/main.js?v=8"></script>
+    <small>Die letzten vier Fotos, die drei Negative, die Doppelbelichtung, der Abdruck im Glas und der Überflug bleiben bis zum neuen Einsatz im Archiv.</small>
+  </details>
+  </section>
+  <small id="saved"></small>
+  <div class="actions"><button id="resume">Weiter · J</button><button id="reset">Neuer Einsatz</button></div>
+</dialog>
+<canvas width="0" id="film" aria-hidden="true" hidden></canvas>
+<section id="lens" hidden aria-label="Kamerasucher">
+  <div class="guides"></div>
+  <div class="readings"><span class="zoom"></span><span class="direction"></span><span class="range"></span></div>
+  <div class="lensKeys">Rad / ↑ ↓ Zoom · X Messen · P Foto · H Anzeige · C Zurück</div>
+</section>
+<div id="finder" hidden></div>
+<div id="scope"></div>
+<div id="toast" role="status"></div>
+<div id="prompt"></div>
+<output id="frameStats" aria-live="off" hidden></output>
+<footer><span>RESERVOIR &nbsp; / &nbsp; <b id="count"></b></span><span id="keys"><span id="startHint">Klick oder Pfeiltasten · </span>WASD Gehen · E Aktion · F Licht · G Ziel · Q Ausrichten · M Karte · J Protokoll · C Sucher · P Foto · F1 Hilfe</span></footer>
+<div id="mapTools" hidden>
+  <select aria-label="Wegpunkt wählen" id="destinations"></select>
+  <button id="floorView" hidden>Haus · B</button>
+  <button id="clearPin">Löschen</button>
+  <button id="returnMap">Weiter</button>
+</div>
+<canvas id="map" width="800" height="880" hidden></canvas>
+<script type="module">
+  const startup=document.getElementById('startup');
+  const stage=document.getElementById('loadStage');
+  const bar=document.getElementById('loadBar');
+  const retry=document.getElementById('retry');
+  retry.onclick=()=>location.reload();
+  function failed(){
+    if(startup.hidden||!retry.hidden)return;
+    bar.hidden=true;
+    stage.textContent='Altgrund konnte nicht starten. Prüfe die Verbindung und ob WebGL 2 im Browser aktiv ist.';
+    retry.hidden=false;
+    retry.focus();
+  }
+  window.addEventListener('error',failed);
+  import('./js/main.js').catch(error=>{console.error(error);failed()});
+  startup.addEventListener('ready',()=>window.removeEventListener('error',failed),{once:true});
+</script>
 </body>
 </html>

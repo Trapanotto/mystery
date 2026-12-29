@@ -1,0 +1,41 @@
+import assert from 'node:assert/strict';
+import {layout} from './js/layout.js';
+import {plan} from './js/route.js';
+import {passengers,approach} from './js/passengers.js';
+import {reception,stations,dispatch} from './js/receiver.js';
+import {service,stop} from './js/lastBus.js';
+
+const world=layout();
+let saved='313';
+const store={getItem:()=>saved,setItem:(_,v)=>saved=v,removeItem:()=>saved=null};
+let start={...stop,y:world.floor(stop.x,stop.z)};
+assert(!reception(4313).station);
+for(const [i,target] of passengers.entries()){
+  const bus=service(store);
+  assert.equal(bus.punches,i);
+  assert.equal(stations(bus).length,3);
+  assert(!reception(4313,bus).station);
+  assert(!bus.record());
+  assert(world.open(target.x,target.z));
+  const path=plan(world,start,target);
+  assert(path);
+  start=path.at(-1);
+  const player={x:target.x,z:target.z-2};
+  assert.match(approach(target,player,Math.PI,true),/Licht aus/);
+  assert.match(approach(target,player,0,false),/Dreh/);
+  assert.match(approach(target,player,Math.PI,false),/^\[E\]/);
+  assert.equal(approach(target,{...player,z:player.z-4},Math.PI,false),'');
+  assert(bus.punch());
+}
+assert(plan(world,start,world.clues[0]));
+const line=service(store);
+assert.equal(stations(line).length,4);
+assert(!line.punch());
+assert.equal(reception(4313,line).station,dispatch);
+assert.equal(reception(4316,line).station,null);
+assert(line.record());
+assert(!line.record());
+assert(service(store).recorded);
+line.reset();
+assert(!service(store).ticket&&!line.punch()&&!line.recorded);
+console.log('Passenger route, light, ticket punches, locked channel and reset OK');

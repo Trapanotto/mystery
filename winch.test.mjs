@@ -1,0 +1,26 @@
+import assert from 'node:assert/strict';
+import * as T from './vendor/three.js';
+import {readFileSync} from 'node:fs';
+import {fittings,winchFinish} from './js/winch.js';
+import {roomLight} from './js/roomLight.js';
+
+const gltf=JSON.parse(readFileSync('assets/architecture/altgrund.gltf'));
+const building=gltf.nodes.find(n=>n.name==='Werk_outside');
+assert.ok(gltf.meshes[building.mesh].primitives.some(p=>gltf.materials[p.material].name==='metal'));
+const geometry=fittings();
+geometry.computeBoundingBox();
+const {min,max}=geometry.boundingBox;
+assert.ok(min.x>-.78&&max.x<.78&&min.y>-.78&&max.y<.78);
+assert.ok(min.z<0&&max.z<.26);
+assert.equal(geometry.groups.length,0);
+assert.ok(geometry.attributes.position.count/3<3400);
+for(const attr of Object.values(geometry.attributes))assert.ok(attr.array.every(Number.isFinite));
+const material=new T.MeshStandardMaterial(),grain=new T.Texture();
+const light=roomLight(new T.Scene());
+light.attach({material});winchFinish(material,grain);
+const shader={...T.ShaderLib.standard,uniforms:{}};
+material.onBeforeCompile(shader);
+assert.equal(shader.uniforms.winchWear.value,grain);
+assert.ok(shader.uniforms.bounceStrength);
+assert.match(shader.fragmentShader,/float tread=/);
+assert.match(shader.fragmentShader,/float cable=/);

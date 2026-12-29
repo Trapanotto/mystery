@@ -1,0 +1,28 @@
+import assert from 'node:assert/strict';
+import {fieldGuide} from './js/fieldguide.js';
+
+let saved, writes=0;
+const store={getItem:()=>saved,setItem:(_,v)=>{saved=v;writes++}};
+const guide=fieldGuide(store);
+assert.match(guide.hint({}),/^01/);
+assert.match(guide.hint({started:true}),/W A S D/);
+guide.walked();
+guide.walked();
+assert.equal(writes,1);
+assert.match(fieldGuide(store).hint({}),/G ·/);
+assert.match(guide.hint({route:true}),/Halte Q/);
+assert.match(guide.hint({station:true}),/Schreibtisch/);
+assert.match(guide.hint({near:true,station:true}),/E ·/);
+assert.equal(guide.hint({detour:true}),'');
+assert.match(guide.hint({radio:true,near:true}),/J ·/);
+guide.journal();
+assert.equal(fieldGuide(store).hint({radio:true}),'');
+guide.setEnabled(false);
+guide.restarted();
+assert.equal(fieldGuide(store).hint({}),'');
+guide.setEnabled(true);
+assert.match(fieldGuide(store).hint({}),/^01/);
+const offline=fieldGuide({getItem(){throw Error()},setItem(){throw Error()}});
+offline.walked();
+assert.match(offline.hint({}),/G ·/);
+console.log('Einstiegshilfe OK');

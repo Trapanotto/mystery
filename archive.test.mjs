@@ -1,0 +1,25 @@
+import assert from 'node:assert/strict';
+import {archive} from './js/archive.js';
+
+const storage={getItem(){return this.data??null},setItem(k,v){this.data=v},removeItem(){delete this.data}};
+const jpeg='data:image/jpeg;base64,AAAA';
+let album=archive(storage);
+assert.equal(album.entries.length,0);
+album.add(jpeg,'23:47:00',true);
+for(let n=1;n<=6;n++)album.add(jpeg,'23:47:0'+n);
+album=archive(storage);
+assert.deepEqual(album.entries.map(p=>p.time),['23:47:00','23:47:06','23:47:05','23:47:04','23:47:03']);
+assert(album.isEvidence(album.entries[0]));
+assert(!album.isEvidence(album.entries[1]));
+album.add(jpeg,'23:48:00',true);
+assert.equal(archive(storage).entries.length,5);
+assert.equal(archive(storage).entries[0].time,'23:48:00');
+album.reset();
+assert.equal(archive(storage).entries.length,0);
+storage.data=JSON.stringify({photos:[{image:'bad',time:'23:47:00'},null]});
+assert.equal(archive(storage).entries.length,0);
+const offline=archive({getItem(){return null},setItem(){throw Error('quota')}});
+offline.add(jpeg,'23:47:00');
+assert(offline.volatile);
+assert.equal(offline.entries.length,1);
+console.log('Photo capacity, protected evidence, save, reset, bad data and quota verified');

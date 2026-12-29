@@ -1,936 +1,856 @@
-import * as THREE from 'three';
-import { createEnvironment } from './environment.js';
-import { createGasStation } from './gasStation.js';
-import { createVehicles } from './vehicles.js';
-import { createUfoAndCow } from './ufoAndCow.js';
-import { createWeather } from './weather.js';
-import { createPostProcessing } from './postprocess.js';
-import { createAudioSystem } from './audio.js';
-import { evaluateCinematicCamera, TIMELINE_DURATION } from './timeline.js';
-import { createHudController } from './hud.js';
-import { createWorldExpansion } from './worldExpansion.js';
+import {configureAssets,firstFrame,resolveArrival} from './mobileAssets.js';
+import {facingTownSign} from './enamel.js';
+import {placeMoon} from './cloudDeck.js';
+import {glassPoint,glassHint,glassNote} from './rearGlass.js';
+import {churchSignal,relayPoint,finding as beaconFinding} from './churchSignal.js';
+import {timeclock,punchPoint,punchFinding,punchHint} from './timeclock.js';
+import {guardSignal,railPoint,railHint,railFinding} from './guardSignal.js';
+import {frameMeter} from './frameBudget.js';
+import {passengers,procession} from './passengers.js';
+import {busStop,stop as busPoint} from './lastBus.js';
+import {register,findNotice} from './notices.js';
+import {fieldGuide} from './fieldguide.js';
+import {checkpoint,locationName} from './checkpoint.js';
+import {journalTabs} from './journal.js';
+import {negatives,shotGuide,contactSheet} from './negatives.js';
+import {lineClear} from './answerLight.js';
+import {controls,turnCamera,mousePitch} from './look.js';
+import {viewfinder,zoomFor} from './viewfinder.js';
+import {storm} from './storm.js';
+import {weatherFront} from './weatherFront.js';
+import {drawFloor,planHouse,floorPick} from './floorplan.js';
+import {trail} from './trail.js';
+import {plan,guidance,search} from './route.js';
+import {destinations,heading,mapPick} from './navigation.js';
+import {answerLight,lightNote} from './answerLight.js';
+import {windowSignal,windowNote} from './windowSignal.js';
+import {floodClock,floodScene,floodHint,floodFinding} from './flood.js';
+import {reverseTape,sacristyHint,sacristyAnswer} from './sacristy.js';
+import {receiver,stations,dispatch} from './receiver.js';
+import {trace,traceNotes,traceSite} from './trace.js';
+import {frameTarget} from './sighting.js';
+import {archive,preview,showArchive} from './archive.js';
+import {exposure,captureFilm,instructions,finding} from './exposure.js';
+import {documentSheet} from './documents.js';
+import {echoes,nearbyEcho} from './echoes.js';
+import {profiles,settings,readProfile,saveProfile,autoScale,modestDevice,resizeShadow} from './quality.js';
+import {drawMap} from './map.js';
+import {mission,titles} from './mission.js';
+import {aircraft} from './visitorModel.js';
+import {encounter} from './encounter.js';
+import * as T from '../vendor/three.js';
+import {buildWorld} from './world.js';
+import {roadX} from './terrain.js';
+import {createAudioSystem} from './audio.js';
 
-const PLAYER_EYE_HEIGHT = 1.65;
-const PLAYER_RADIUS = 0.36;
-const BASE_FOV = 62;
-const ZOOM_FOV = 26;
-
-// Static AABB colliders (leaves shop doorway z = -7.25..-9.0 open when door is open!)
-const COLLIDERS = [
-  // Building outer walls & storefront glass
-  { minX: -14.98, maxX: -14.62, minZ: -9.2, maxZ: 6.5 },   // Back wall
-  { minX: -14.9,  maxX: -9.05,  minZ: 6.32, maxZ: 6.68 },  // Left wall
-  { minX: -14.9,  maxX: -9.05,  minZ: -9.38, maxZ: -9.02 },// Right wall
-  { minX: -9.38,  maxX: -9.02,  minZ: -1.25, maxZ: 6.55 }, // Front solid wall
-  { minX: -9.35,  maxX: -9.05,  minZ: -7.25, maxZ: -1.25 },// Storefront glass bays
-  // Shop interior furniture
-  { minX: -11.78, maxX: -10.82, minZ: -6.3, maxZ: -1.9 },  // Counter
-  { minX: -14.44, maxX: -13.96, minZ: -6.7, maxZ: -1.5 },  // Back shelves
-  { minX: -14.51, maxX: -13.69, minZ: -8.52, maxZ: -7.08 },// Beverage cooler fridge
-  { minX: -11.68, maxX: -11.12, minZ: -7.85, maxZ: -6.55 },// Wire rack
-  // Forecourt props, landmarks & vehicles
-  { minX: -9.0,   maxX: -8.04,  minZ: 1.81, maxZ: 3.29 },  // ICE cooler
-  { minX: -8.95,  maxX: -8.25,  minZ: 0.25, maxZ: 0.98 },  // Stacked tires
-  { minX: -8.2,   maxX: -7.0,   minZ: 6.2,  maxZ: 7.4 },   // Payphone booth
-  { minX: 2.65,   maxX: 3.15,   minZ: 7.15, maxZ: 7.65 },  // Price pylon pole
-  { minX: -5.88,  maxX: -3.82,  minZ: -6.12, maxZ: -1.52 },// NIGHT FREQUENCY van
-  { minX: -0.98,  maxX: 0.38,   minZ: -7.65, maxZ: 2.15 }, // Pump island & pumps
-  // Expanded map landmarks (Barn walls with open front gate, tractor, radio tower/shed, service yard, cruiser)
-  { minX: 29.7,   maxX: 38.3,   minZ: -31.4, maxZ: -31.0 }, // Barn back wall
-  { minX: 29.7,   maxX: 30.05,  minZ: -31.4, maxZ: -20.6 }, // Barn left wall
-  { minX: 37.95,  maxX: 38.3,   minZ: -31.4, maxZ: -20.6 }, // Barn right wall
-  { minX: 29.7,   maxX: 32.25,  minZ: -21.0, maxZ: -20.6 }, // Barn front left jamb
-  { minX: 35.75,  maxX: 38.3,   minZ: -21.0, maxZ: -20.6 }, // Barn front right jamb
-  { minX: 25.0,   maxX: 27.4,   minZ: -21.0, maxZ: -17.9 }, // Tractor
-  { minX: -35.95, maxX: -32.05, minZ: -19.75, maxZ: -16.25 }, // Radio relay shed
-  { minX: -38.0,  maxX: -35.6,  minZ: -19.2, maxZ: -16.8 }, // Radio lattice tower base
-  { minX: -18.25, maxX: -16.55, minZ: 2.45,  maxZ: 4.75 },  // Dumpster
-  { minX: -16.7,  maxX: -15.7,  minZ: -5.6,  maxZ: -3.4 },  // Propane cage
-  { minX: -25.15, maxX: -21.85, minZ: -4.85, maxZ: -1.15 }, // Tool shed
-  { minX: -25.0,  maxX: -22.0,  minZ: 9.8,   maxZ: 15.2 },  // Pickup truck
-  { minX: 8.2,    maxX: 10.4,   minZ: -50.4, maxZ: -45.6 }, // Sheriff cruiser UNIT 4412
-];
-
-const DOOR_COLLIDER = { minX: -9.35, maxX: -9.05, minZ: -9.0, maxZ: -7.25 };
-
-function resolveBox(pos, box) {
-  const cx = THREE.MathUtils.clamp(pos.x, box.minX, box.maxX);
-  const cz = THREE.MathUtils.clamp(pos.z, box.minZ, box.maxZ);
-  const dx = pos.x - cx;
-  const dz = pos.z - cz;
-  const distSq = dx * dx + dz * dz;
-
-  if (distSq < PLAYER_RADIUS * PLAYER_RADIUS) {
-    if (distSq > 1e-6) {
-      const dist = Math.sqrt(distSq);
-      const push = PLAYER_RADIUS - dist;
-      pos.x += (dx / dist) * push;
-      pos.z += (dz / dist) * push;
-    } else {
-      const dLeft = Math.abs(pos.x - box.minX);
-      const dRight = Math.abs(box.maxX - pos.x);
-      const dFront = Math.abs(pos.z - box.minZ);
-      const dBack = Math.abs(box.maxZ - pos.z);
-      const m = Math.min(dLeft, dRight, dFront, dBack);
-      if (m === dLeft) pos.x = box.minX - PLAYER_RADIUS;
-      else if (m === dRight) pos.x = box.maxX + PLAYER_RADIUS;
-      else if (m === dFront) pos.z = box.minZ - PLAYER_RADIUS;
-      else pos.z = box.maxZ + PLAYER_RADIUS;
-    }
+import {createPostProcessing} from './postprocess.js';
+let post;
+const get=id=>document.getElementById(id);
+const startup=get('startup'),bar=get('loadBar'),stage=get('loadStage');
+const manager=T.DefaultLoadingManager;
+manager.onError=url=>{
+  if(!get('retry').hidden)return;
+  bar.hidden=true;
+  stage.textContent='Laden fehlgeschlagen · '+url.split('/').pop().slice(0,60);
+  get('retry').hidden=false;
+  get('retry').focus();
+};
+manager.onProgress=(_,done,total)=>{
+  if(!get('retry').hidden)return;
+  // Nested glTF resources are discovered as each model is parsed.
+  bar.max=total;
+  bar.value=done;
+  stage.textContent='Gelände und Gebäude · '+done+' / '+total;
+};
+const renderer=new T.WebGLRenderer({antialias:false,powerPreference:'high-performance'});
+document.body.prepend(renderer.domElement);
+const meter=frameMeter(renderer,get('frameStats'),get('meterToggle'));
+const scene=new T.Scene(), camera=new T.PerspectiveCamera(60,1,.06,550);
+scene.add(camera);
+const lens=viewfinder(camera,scene,get('lens'));
+// Bound the pixel budget independently of the CSS viewport and HUD.
+const modest=modestDevice(navigator,matchMedia('(pointer: coarse)').matches);
+let adaptive=autoScale(),config;
+let quality=readProfile(),pendingResize=false;
+function resize(){
+  const w=Math.max(1,innerWidth),h=Math.max(1,innerHeight);
+  camera.aspect=w/h;camera.updateProjectionMatrix();
+  config=settings(quality,w,h,devicePixelRatio,adaptive.scale,modest,config?.lean);
+  renderer.setDrawingBufferSize(w,h,config.ratio);
+  renderer.domElement.style.width=w+'px';
+  renderer.domElement.style.height=h+'px';
+  if(post){
+    resizeShadow(moon,config.shadowSize);
+    resizeShadow(torch,config.shadowSize/2);
   }
+  post?.resize(w,h,config);
+  pendingResize=false;
+  meter.reset();
 }
-
-function resolvePlayerCollisions(pos, doorOpen) {
-  pos.x = THREE.MathUtils.clamp(pos.x, -56, 74);
-  pos.z = THREE.MathUtils.clamp(pos.z, -112, 48);
-
-  for (const box of COLLIDERS) {
-    resolveBox(pos, box);
-  }
-  if (!doorOpen) {
-    resolveBox(pos, DOOR_COLLIDER);
-  }
+function adapt(ms){
+  if(quality!=='detail'&&t>=.6&&adaptive.sample(ms,modest||quality==='speed'))resize();
 }
-
-function createNightStormEnvMap(renderer) {
-  const pmrem = new THREE.PMREMGenerator(renderer);
-  pmrem.compileEquirectangularShader();
-
-  const envScene = new THREE.Scene();
-  envScene.background = new THREE.Color(0x0c0e11);
-
-  const domeGeo = new THREE.SphereGeometry(20, 16, 12);
-  const domeMat = new THREE.MeshBasicMaterial({ color: 0x1a1e24, side: THREE.BackSide });
-  const dome = new THREE.Mesh(domeGeo, domeMat);
-  envScene.add(dome);
-
-  const coolCard = new THREE.Mesh(
-    new THREE.PlaneGeometry(8, 3),
-    new THREE.MeshBasicMaterial({ color: 0x9ec4de, side: THREE.DoubleSide })
-  );
-  coolCard.position.set(-4, 5, 0);
-  coolCard.rotation.x = Math.PI / 2;
-  envScene.add(coolCard);
-
-  const amberMat = new THREE.MeshBasicMaterial({ color: 0xd9863b, side: THREE.DoubleSide });
-  const amberGeo = new THREE.PlaneGeometry(2.5, 2.5);
-  [-2, -10, 6].forEach((zPos) => {
-    const card = new THREE.Mesh(amberGeo, amberMat);
-    card.position.set(6, 4.5, zPos);
-    card.lookAt(0, 0, 0);
-    envScene.add(card);
-  });
-
-  const envRT = pmrem.fromScene(envScene, 0.045);
-
-  domeGeo.dispose();
-  domeMat.dispose();
-  coolCard.geometry.dispose();
-  coolCard.material.dispose();
-  amberGeo.dispose();
-  amberMat.dispose();
-  pmrem.dispose();
-
-  return envRT.texture;
+const graphics=get('graphics');
+graphics.querySelector('input[value="'+quality+'"]').checked=true;
+get('qualityHint').textContent=profiles[quality].description;
+graphics.onchange=e=>{
+  quality=e.target.value;
+  adaptive=autoScale();
+  const saved=saveProfile(quality);
+  get('qualityHint').textContent=profiles[quality].description+(saved?'':' Nur für diese Sitzung.');
+  pendingResize=true;
+};
+resize();addEventListener('resize',resize);
+scene.background=new T.Color(0x72869b);
+scene.fog=new T.FogExp2(0x5c758c,.006);
+const sky=new T.HemisphereLight(0xb2d9ff,0x8a8381,1.62);
+scene.add(sky);
+const moon=new T.DirectionalLight(0xaaccff,1.1);
+scene.add(moon);
+renderer.shadowMap.enabled=true;
+renderer.shadowMap.type=T.PCFShadowMap;
+moon.castShadow=true;
+Object.assign(moon.shadow.camera,{left:-28,right:28,top:28,bottom:-28,far:130});
+resizeShadow(moon,config.shadowSize);moon.shadow.normalBias=.023;
+moon.shadow.bias=-.00012;moon.shadow.radius=2;
+scene.add(moon.target);placeMoon(moon,0,0);
+function followShadows(x,z){
+  if(Math.abs(x-moon.target.position.x)<10&&Math.abs(z-moon.target.position.z)<10)return;
+  const a=Math.round(x/12)*12,b=Math.round(z/12)*12;
+  placeMoon(moon,a,b);
 }
-
-function init() {
-  const container = document.getElementById('canvas-container');
-
-  // Renderer
-  const renderer = new THREE.WebGLRenderer({
-    antialias: false,
-    powerPreference: 'high-performance',
-  });
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
-  renderer.setSize(window.innerWidth, window.innerHeight);
-  renderer.toneMapping = THREE.ACESFilmicToneMapping;
-  renderer.toneMappingExposure = 1.05;
-  renderer.shadowMap.enabled = true;
-  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
-  container.appendChild(renderer.domElement);
-
-  // Scene & Atmospheric Exponential Fog
-  const scene = new THREE.Scene();
-  scene.background = new THREE.Color(0x13120f);
-  scene.fog = new THREE.FogExp2(0x181713, 0.022);
-  scene.environment = createNightStormEnvMap(renderer);
-  scene.environmentIntensity = 0.65;
-
-  // Bodycam Wide-Angle Camera — start in walkable forecourt framing the gas station
-  const camera = new THREE.PerspectiveCamera(
-    BASE_FOV,
-    window.innerWidth / window.innerHeight,
-    0.1,
-    260
-  );
-  camera.position.set(2.2, PLAYER_EYE_HEIGHT, 11.5);
-  camera.lookAt(-3.2, 1.9, -2.5);
-
-  // Base Ambient & Moonlight Fill
-  const hemiLight = new THREE.HemisphereLight(0x4b5563, 0x221f19, 0.42);
-  scene.add(hemiLight);
-
-  const moonDir = new THREE.DirectionalLight(0x7c8ea6, 0.35);
-  moonDir.position.set(-18, 28, 16);
-  moonDir.castShadow = true;
-  moonDir.shadow.mapSize.set(2048, 2048);
-  moonDir.shadow.bias = -0.0004;
-  moonDir.shadow.normalBias = 0.025;
-  moonDir.shadow.camera.near = 2;
-  moonDir.shadow.camera.far = 70;
-  moonDir.shadow.camera.left = -25;
-  moonDir.shadow.camera.right = 25;
-  moonDir.shadow.camera.top = 25;
-  moonDir.shadow.camera.bottom = -25;
-  scene.add(moonDir);
-
-  // Tactical Bodycam Flashlight (SpotLight following camera with subtle damping & dynamic shadows)
-  const flashlight = new THREE.SpotLight(0xeef6ff, 0, 34, 0.44, 0.55, 1.3);
-  flashlight.castShadow = false;
-  flashlight.shadow.mapSize.set(512, 512);
-  flashlight.shadow.bias = -0.0008;
-  flashlight.shadow.normalBias = 0.02;
-  flashlight.shadow.camera.near = 0.35;
-  flashlight.shadow.camera.far = 32;
-  const flashTarget = new THREE.Object3D();
-  scene.add(flashlight, flashTarget);
-  flashlight.target = flashTarget;
-  let flashlightOn = false;
-
-  // World Modules
-  const env = createEnvironment(renderer, scene, camera);
-  scene.add(env.group);
-
-  const gasStation = createGasStation();
-  scene.add(gasStation.group);
-
-  const vehicles = createVehicles();
-  scene.add(vehicles.group);
-
-  const ufoAndCow = createUfoAndCow();
-  scene.add(ufoAndCow.group);
-
-  const weather = createWeather();
-  scene.add(weather.group);
-
-  const worldExpansion = createWorldExpansion();
-  scene.add(worldExpansion.group);
-
-  // Post-processing, Audio, HUD
-  const post = createPostProcessing(renderer, scene, camera);
-  const audio = createAudioSystem();
-  const hud = createHudController();
-
-  // Playback & Camera State (Free Explore enabled by default)
-  let timelineTime = 0;
-  let isPlaying = true;
-  let exploreMode = true;
-  let targetFov = BASE_FOV;
-  let seatedOnBench = false;
-  let capturePhotoRequested = false;
-
-  // Investigation Evidence Log (12 key clues)
-  const TOTAL_CLUES = 12;
-  const discoveredClues = new Set();
-  function logClue(id, message) {
-    if (!discoveredClues.has(id)) {
-      discoveredClues.add(id);
-      hud.setEvidenceCount(discoveredClues.size, TOTAL_CLUES);
-      hud.showToast(`LOG [${discoveredClues.size}/${TOTAL_CLUES}]: ${message}`);
-    } else {
-      hud.showToast(message);
+moon.shadow.autoUpdate=false;moon.shadow.needsUpdate=true;
+configureAssets(manager,config.lean);
+const world=buildWorld(scene),audio=createAudioSystem();
+const visitor=encounter(scene,world.signal,audio,camera,aircraft(renderer,scene,camera,world.signal));
+const torch=new T.SpotLight(0xffefd5,48,29,.43,.68,1.55);
+torch.position.set(.22,-.18,0);torch.target.position.set(0,-1,-9);
+torch.castShadow=true;resizeShadow(torch,config.shadowSize/2);
+torch.shadow.camera.near=.08;torch.shadow.normalBias=.012;
+torch.visible=false;camera.add(torch,torch.target);
+renderer.toneMapping=T.ACESFilmicToneMapping;
+renderer.toneMappingExposure=.98;
+post=createPostProcessing(renderer,scene,camera,config);
+const updateRain=weatherFront(scene,world);
+const thunderstorm=storm(scene,world.signal,sky,audio);
+const flashes=get('flashes');
+flashes.checked=!matchMedia('(prefers-reduced-motion: reduce)').matches;
+try{
+  const saved=localStorage.getItem('reservoir.flashes');
+  if(saved!==null)flashes.checked=saved==='on';
+}catch{}
+flashes.onchange=()=>{
+  try{localStorage.setItem('reservoir.flashes',flashes.checked?'on':'off')}catch{}
+};
+const lookSettings=controls(get('controls'));
+const lookZoom=()=>zoomFor(camera.fov);
+const keys=new Set(), map=get('map'), player=new T.Vector3(0,0,27);
+let yaw=0,pitch=-.055,t=0,last=performance.now(),nearest,toastEnd=0,step=0,photo=false;
+const log=mission(world.clues),journal=get('journal'),pause=get('pause');
+let tracking=false,resetConfirm=false,loaded=false,wasLocked=false,started=false;
+const tape=reverseTape(),flood=floodClock(),updateFlood=floodScene(scene);
+const glass=windowSignal(scene,log,audio),updateAnswer=answerLight(scene,log,audio);
+const album=archive();
+const bus=busStop(scene,audio,world.signal.road,log);
+const dispatchDialog=get('dispatch'),orderForm=dispatchDialog.querySelector('form');
+function askOrder(){
+  wasLocked=!!document.pointerLockElement;
+  freeze();orderForm.reset();
+  get('sendOrder').textContent=log.closed?'Nachtrag senden':'Bericht senden';
+  dispatchDialog.showModal();
+  if(document.pointerLockElement)document.exitPointerLock();
+}
+dispatchDialog.oncancel=e=>{e.preventDefault();resume()};
+get('later').onclick=resume;
+orderForm.onsubmit=e=>{
+  e.preventDefault();
+  if(!dispatchDialog.open||!log.dispatch(bus.line,new FormData(orderForm).get('route')))return;
+  const relock=wasLocked;
+  dispatchDialog.close();ticketPending=false;pages.select(0,false);objective();
+  openJournal();wasLocked=relock;
+};
+const beacon=churchSignal(scene,log,audio,world);
+const punch=timeclock(scene,bus.line,audio);
+const rail=guardSignal(scene,bus.line,audio);
+const updatePassengers=procession(scene,bus.line,audio,world.signal.road);
+let passengerPrompt='';
+const nextPassenger=()=>bus.line.ticket?passengers[bus.line.punches]:null;
+let busPrompt='',ticketPending=false;
+const files=register(),records=get('notices');
+let notice;
+const guidebook=fieldGuide(),manual=get('manual'),tip=get('onboarding');
+get('tips').checked=guidebook.enabled;
+get('tips').onchange=e=>guidebook.setEnabled(e.target.checked);
+const updateTrace=traceSite(scene,world.floor);
+if(album.sighting)log.startTrail();
+const double=exposure(),film=get('film');
+let filmView,exposeFrame=false;
+const radio=get('receiver'),receiverUI=receiver(radio,log,audio,bus.line);
+let heardDispatch=false;
+function openRadio(){
+  wasLocked=!!document.pointerLockElement;
+  keys.clear();photo=false;started=true;
+  heardDispatch=bus.line.recorded;
+  radio.showModal();
+  if(wasLocked)document.exitPointerLock();
+  audio.setEnabled(true);receiverUI.tune();
+}
+function closeRadio(){
+  audio.tune(null);radio.close();thaw();
+  if(log.received||bus.line.recorded)pages.select(1,false);
+  if(bus.line.recorded)ticketPending=false;
+  if(!heardDispatch&&bus.line.recorded){
+    if(!waypoint||waypoint.id==='main0')pin(railPoint);
+    toast('Die Reflektoren gegenüber von Werk 04 leuchten auf. · J');
+  }
+  if(wasLocked&&!document.pointerLockElement)lockMouse();
+}
+get('radioOff').onclick=closeRadio;
+radio.oncancel=e=>{e.preventDefault();closeRadio()};
+const picker=get('destinations'),bearing=get('bearing');
+const showTrail=trail(scene,world);
+let reroute=null,retryAfter=0,failedAt=null;
+let waypoint=null,points=[],route=null,guide=null,guideX,guideZ;
+let floorView=false;
+const floorButton=get('floorView');
+function redrawMap(){
+  const house=planHouse(world,player,waypoint);
+  if(!house)floorView=false;
+  floorButton.hidden=!house;
+  floorButton.textContent=floorView?'Ort · B':'Haus · B';
+  floorButton.setAttribute('aria-pressed',String(floorView));
+  if(floorView)drawFloor(map,world,house,player,feet,yaw,waypoint,route);
+  else drawMap(map,world,player,yaw,log,tracking,waypoint,route);
+}
+floorButton.onclick=()=>{floorView=!floorView;redrawMap()};
+function mapPoints(){
+  return [...destinations(world,log),...(log.lit&&!album.glass?[glassPoint]:[]),...(log.order&&!log.lit?[relayPoint]:[]),...(files.found.size?[busPoint]:[]),...(nextPassenger()?[nextPassenger()]:[]),...(bus.line.recorded&&!bus.line.traced?[railPoint]:[]),...(bus.line.traced&&!bus.line.stamped?[punchPoint]:[]),...negatives.filter(n=>!album.negative(n.id))];
+}
+function refreshMap(){
+  points=mapPoints();
+  if(waypoint?.id==='pin')points.push(waypoint);
+  if(waypoint&&!points.some(p=>p.id===waypoint.id))waypoint=null;
+  picker.replaceChildren(new Option('Wegpunkt wählen',''),...points.map(p=>
+    new Option(p.title+' · '+Math.round(Math.hypot(p.x-player.x,p.z-player.z))+' m',p.id)));
+  picker.value=waypoint?.id??'';
+  get('clearPin').disabled=!waypoint;
+  route=waypoint?plan(world,{x:player.x,y:feet,z:player.z},waypoint):null;
+  guide=null;guideX=guideZ=Infinity;
+  reroute=null;retryAfter=0;failedAt=null;
+  redrawMap();
+}
+function pin(point){
+  waypoint=point;
+  refreshMap();
+}
+picker.onchange=()=>pin(points.find(p=>p.id===picker.value)??null);
+get('clearPin').onclick=()=>pin(null);
+map.onclick=e=>{
+  const rect=map.getBoundingClientRect();
+  const x=(e.clientX-rect.left)*map.width/rect.width,y=(e.clientY-rect.top)*map.height/rect.height;
+  const point=floorView?floorPick(planHouse(world,player,waypoint),x,y):mapPick(x,y,points,player);
+  if(point)pin(point);
+};
+function updateBearing(){
+  if(bearing.hidden===!!waypoint)bearing.hidden=!waypoint;
+  if(waypoint){
+    if(route&&Math.abs(player.x-guideX)+Math.abs(player.z-guideZ)>.16){
+      guideX=player.x;guideZ=player.z;
+      guide=guidance(world,route,player,feet);
     }
-  }
-
-  // Free Explore FPS State
-  const keys = new Set();
-  const playerPos = new THREE.Vector3(2.2, PLAYER_EYE_HEIGHT, 11.5);
-  const velocity = new THREE.Vector3();
-  let verticalVel = 0;
-  let onGround = true;
-  let landingDip = 0;
-  let walkPhase = 0;
-  let lastStepIndex = 0;
-  let yaw = 0;
-  let pitch = 0;
-  let isDragging = false;
-  let lastMouseX = 0;
-  let lastMouseY = 0;
-
-  function syncYawPitchFromCamera() {
-    const euler = new THREE.Euler().setFromQuaternion(camera.quaternion, 'YXZ');
-    yaw = euler.y;
-    pitch = euler.x;
-  }
-  syncYawPitchFromCamera();
-
-  // UI Bindings
-  const btnPlay = document.getElementById('btn-play');
-  const btnReplay = document.getElementById('btn-replay');
-  const btnAudio = document.getElementById('btn-audio');
-  const btnMode = document.getElementById('btn-mode');
-  const btnFlashlight = document.getElementById('btn-flashlight');
-  const btnPhoto = document.getElementById('btn-photo');
-  const btnLightning = document.getElementById('btn-lightning');
-  const btnUfo = document.getElementById('btn-ufo');
-  const btnHudToggle = document.getElementById('btn-hud-toggle');
-  const sliderEl = document.getElementById('timeline-slider');
-  const exploreHint = document.getElementById('explore-hint');
-  const crosshair = document.getElementById('crosshair');
-
-  function updatePlayButton() {
-    btnPlay.textContent = isPlaying ? '❚❚ Pause' : '▶ Play';
-  }
-
-  function updateExploreUi() {
-    btnMode.textContent = exploreMode ? '🕹 Frei begehbar' : '🎥 Cinematic';
-    btnMode.classList.toggle('active', exploreMode);
-    btnFlashlight.classList.toggle('hidden', !exploreMode);
-    btnPhoto.classList.toggle('hidden', !exploreMode);
-    btnLightning.classList.toggle('hidden', !exploreMode);
-    btnUfo.classList.toggle('hidden', !exploreMode);
-    exploreHint.classList.toggle('hidden', !exploreMode || document.pointerLockElement === renderer.domElement);
-    crosshair.classList.toggle('hidden', !exploreMode || document.pointerLockElement !== renderer.domElement);
-    if (!exploreMode) {
-      hud.setInteractPrompt('');
-    }
-  }
-
-  function toggleFlashlight() {
-    flashlightOn = !flashlightOn;
-    btnFlashlight.classList.toggle('active', flashlightOn);
-    btnFlashlight.textContent = flashlightOn ? '🔦 Licht An' : '🔦 Licht';
-    audio.playClick();
-  }
-
-  function requestPhoto() {
-    capturePhotoRequested = true;
-    audio.playShutter();
-  }
-
-  function triggerLightningNow() {
-    weather.triggerManualLightning(performance.now() * 0.001);
-    audio.triggerThunder();
-  }
-
-  function triggerUfoNow() {
-    timelineTime = 45.5;
-    isPlaying = true;
-    updatePlayButton();
-    hud.showToast('RADAR: UNBEKANNTES FLUGOBJEKT IM ANFLUG');
-  }
-
-  function standUpFromBench() {
-    if (!seatedOnBench) return;
-    seatedOnBench = false;
-    playerPos.set(-7.65, PLAYER_EYE_HEIGHT, -3.7);
-    velocity.set(0, 0, 0);
-  }
-
-  // Diegetic [E] World Interactions (13 interactive points across gas station, vehicles & pasture)
-  const interactables = [
-    {
-      pos: new THREE.Vector3(-9.16, 1.4, -8.12),
-      range: 2.8,
-      getLabel: () => `[E] Shop-Tür ${gasStation.isDoorOpen() ? 'schließen' : 'öffnen'}`,
-      onTrigger: () => {
-        const next = !gasStation.isDoorOpen();
-        gasStation.setDoorOpen(next);
-        audio.playClick();
-        hud.showToast(next ? 'SHOP-TÜR GEÖFFNET' : 'SHOP-TÜR GESCHLOSSEN');
-      },
-    },
-    {
-      pos: new THREE.Vector3(-8.96, 1.65, -0.65),
-      range: 2.8,
-      getLabel: () => `[E] Stromkreis ${gasStation.isPowerOn() ? 'ausschalten' : 'einschalten'}`,
-      onTrigger: () => {
-        const next = !gasStation.isPowerOn();
-        gasStation.setPower(next);
-        audio.playBreaker();
-        hud.showToast(`HAUPTSCHALTER: STROM ${next ? 'EIN' : 'AUS'}`);
-      },
-    },
-    {
-      pos: new THREE.Vector3(-11.2, 1.15, -3.4),
-      range: 1.95,
-      getLabel: () => `[E] Funkscanner ${audio.isRadioPlaying() ? 'ausschalten' : 'einschalten'}`,
-      onTrigger: () => {
-        const on = audio.toggleRadio();
-        gasStation.setRadioActive(on);
-        audio.playClick();
-        if (on) logClue('radio', '107.4 MHz — UNBEKANNTES KURZWELLENSIGNAL');
-        else hud.showToast('FUNKSCANNER AUSGESCHALTET');
-      },
-    },
-    {
-      pos: new THREE.Vector3(-11.2, 1.25, -4.5),
-      range: 1.95,
-      getLabel: () => `[E] Kasse ${gasStation.isRegisterOpen() ? 'schließen' : 'öffnen'}`,
-      onTrigger: () => {
-        const next = !gasStation.isRegisterOpen();
-        gasStation.setRegisterOpen(next);
-        audio.playCashRegister();
-        if (next) logClue('register', 'KASSENSCHUBLADE LEER — LETZTER BON 21:19');
-        else hud.showToast('KASSE GESCHLOSSEN');
-      },
-    },
-    {
-      pos: new THREE.Vector3(-13.65, 1.3, -7.8),
-      range: 2.25,
-      getLabel: () => `[E] Kühlschrank ${gasStation.isFridgeOpen() ? 'schließen' : 'öffnen'}`,
-      onTrigger: () => {
-        const next = !gasStation.isFridgeOpen();
-        gasStation.setFridgeOpen(next);
-        audio.playClick();
-        hud.showToast(next ? 'GETRÄNKEKÜHLSCHRANK GEÖFFNET' : 'GETRÄNKEKÜHLSCHRANK GESCHLOSSEN');
-      },
-    },
-    {
-      pos: new THREE.Vector3(-8.52, 0.95, 2.55),
-      range: 2.7,
-      getLabel: () => `[E] ICE-Truhe ${gasStation.isIceOpen() ? 'schließen' : 'öffnen'}`,
-      onTrigger: () => {
-        const next = !gasStation.isIceOpen();
-        gasStation.setIceOpen(next);
-        audio.playClick();
-        hud.showToast(next ? 'EISBOX GEÖFFNET — EIS NOCH GEFROREN' : 'EISBOX GESCHLOSSEN');
-      },
-    },
-    {
-      pos: new THREE.Vector3(-8.45, 0.75, -3.7),
-      range: 2.6,
-      getLabel: () => (seatedOnBench ? '[E] Aufstehen' : '[E] Auf Bank hinsetzen'),
-      onTrigger: () => {
-        if (seatedOnBench) {
-          standUpFromBench();
-        } else {
-          seatedOnBench = true;
-          velocity.set(0, 0, 0);
-          yaw = -Math.PI / 2;
-          pitch = 0.04;
-          hud.showToast('AUF HOLZBANK PLATZ GENOMMEN');
+    if(guide||failedAt&&Math.hypot(player.x-failedAt.x,player.z-failedAt.z)>1)failedAt=null;
+    if(guide)reroute=null;
+    if(route&&!guide&&!failedAt&&t>=retryAfter){
+      reroute??=search(world,{x:player.x,y:feet,z:player.z},waypoint);
+      const result=reroute.next();
+      if(result.done){
+        reroute=null;
+        retryAfter=t+2;
+        if(!result.value)failedAt={x:player.x,z:player.z};
+        else{
+          route=result.value;
+          guide=guidance(world,route,player,feet);
         }
-        audio.playClick();
-      },
-    },
-    {
-      pos: new THREE.Vector3(-4.85, 1.15, -5.6),
-      range: 3.1,
-      getLabel: () => `[E] Van-Warnblinker & Licht ${vehicles.isVanLightsOn() ? 'aus' : 'ein'}`,
-      onTrigger: () => {
-        const next = !vehicles.isVanLightsOn();
-        vehicles.setVanLights(next);
-        audio.playClick();
-        hud.showToast(next ? 'NIGHT FREQUENCY VAN: WARNBLINKER & LICHT EIN' : 'VAN-BELEUCHTUNG AUS');
-      },
-    },
-    {
-      pos: new THREE.Vector3(-4.85, 1.25, -1.6),
-      range: 3.0,
-      getLabel: () => `[E] Van-Hecktüren ${vehicles.isRearDoorsOpen() ? 'schließen' : 'öffnen'}`,
-      onTrigger: () => {
-        const next = !vehicles.isRearDoorsOpen();
-        vehicles.setRearDoorsOpen(next);
-        audio.playClick();
-        if (next) logClue('van_cargo', 'TONBAND & OSZILLOSKOP AKTIV IM VAN');
-        else hud.showToast('VAN-HECKTÜREN GESCHLOSSEN');
-      },
-    },
-    {
-      pos: new THREE.Vector3(-7.6, 1.4, 6.8),
-      range: 2.9,
-      getLabel: () => '[E] Münztelefon abheben',
-      onTrigger: () => {
-        audio.playPhonePickup();
-        logClue('payphone', 'MÜNZTELEFON: LEITUNG TOT — STARKES STÖRSIGNAL');
-      },
-    },
-    {
-      pos: new THREE.Vector3(-0.3, 1.2, 0.15),
-      range: 2.6,
-      getLabel: () => '[E] Zapfsäule #1 inspizieren',
-      onTrigger: () => {
-        audio.playClick();
-        logClue('pump1', 'ZAPFSÄULE #1 — MOTOR NOCH WARM (0.00 GAL)');
-      },
-    },
-    {
-      pos: new THREE.Vector3(-0.3, 1.2, -5.05),
-      range: 2.6,
-      getLabel: () => `[E] Zapfsäule #2 ${gasStation.isPump2Active() ? 'stoppen' : 'starten'}`,
-      onTrigger: () => {
-        const next = !gasStation.isPump2Active();
-        gasStation.setPump2Active(next);
-        audio.playClick();
-        hud.showToast(next ? 'ZAPFSÄULE #2 AKTIVIERT' : 'ZAPFSÄULE #2 GESTOPPT');
-      },
-    },
-    {
-      pos: new THREE.Vector3(11.8, 1.6, 4.6),
-      range: 3.6,
-      getLabel: () => '[E] Ortsschild untersuchen',
-      onTrigger: () => {
-        audio.playClick();
-        logClue('sign', 'SIGNAL RIDGE — "KEEP AN EYE ON THE SKY"');
-      },
-    },
-    {
-      pos: new THREE.Vector3(20.2, 1.1, -4.2),
-      range: 3.8,
-      getLabel: () => '[E] Kuh beruhigen',
-      onTrigger: () => {
-        audio.triggerCowMoo();
-        logClue('cow', 'WEIDERIND UNRUHIG — BLICKT ZUM HIMMEL');
-      },
-    },
-    {
-      pos: new THREE.Vector3(45, 1.2, -6),
-      range: 6.5,
-      getLabel: () => '[E] EM-Kornkreis scannen',
-      onTrigger: () => {
-        audio.playClick();
-        logClue('crop_circle', 'KORNKREIS — ERHÖHTE GAMMA- & EM-RESTSTRAHLUNG');
-      },
-    },
-    {
-      pos: new THREE.Vector3(30.5, 1.4, -21.2),
-      range: 2.8,
-      getLabel: () => `[E] Scheunenlicht ${worldExpansion.isBarnLightOn() ? 'ausschalten' : 'einschalten'}`,
-      onTrigger: () => {
-        const on = worldExpansion.toggleBarnLight();
-        audio.playClick();
-        if (!discoveredClues.has('barn_check')) {
-          logClue('barn_check', 'ALTE SCHEUNE — FRISCHE STÖRSSPUREN AM HEU');
-        } else {
-          hud.showToast(on ? 'SCHEUNENLICHT EIN' : 'SCHEUNENLICHT AUS');
-        }
-      },
-    },
-    {
-      pos: new THREE.Vector3(-31.5, 1.4, -18),
-      range: 3.2,
-      getLabel: () => `[E] Relais-Signal ${worldExpansion.isRelayBoosted() ? 'drosseln' : 'verstärken'}`,
-      onTrigger: () => {
-        const boost = worldExpansion.toggleRelayBoost();
-        audio.playClick();
-        if (!discoveredClues.has('relay_tower')) {
-          logClue('relay_tower', 'SIGNAL RIDGE RELAIS — FUNKTRAFFIC AUF 4.8 GHz BLOCKIERT');
-        } else {
-          hud.showToast(boost ? 'RELAIS-LEISTUNG VERSTÄRKT' : 'RELAIS IM STANDBY');
-        }
-      },
-    },
-    {
-      pos: new THREE.Vector3(9.3, 1.3, -48),
-      range: 3.6,
-      getLabel: () => '[E] UNIT 4412 Funk prüfen',
-      onTrigger: () => {
-        const strobe = worldExpansion.togglePoliceSiren();
-        audio.playClick();
-        if (!discoveredClues.has('unit_4412')) {
-          logClue('unit_4412', 'SHERIFF UNIT 4412 — VERLASSEN MIT LAUFENDEM BALKEN');
-        } else {
-          hud.showToast(strobe ? 'WARNBLITZ AKTIV' : 'STANDLICHT AKTIV');
-        }
-      },
-    },
-  ];
-
-  let activeInteractable = null;
-
-  btnPlay.addEventListener('click', () => {
-    if (timelineTime >= TIMELINE_DURATION) timelineTime = 0;
-    isPlaying = !isPlaying;
-    updatePlayButton();
-  });
-
-  btnReplay.addEventListener('click', () => {
-    timelineTime = 0;
-    isPlaying = true;
-    updatePlayButton();
-  });
-
-  btnAudio.addEventListener('click', () => {
-    const next = audio.setEnabled(!audio.isEnabled());
-    btnAudio.textContent = next ? '🔊 Audio On' : '🔇 Audio Off';
-    btnAudio.classList.toggle('active', next);
-  });
-
-  btnMode.addEventListener('click', () => {
-    exploreMode = !exploreMode;
-    if (!exploreMode && document.pointerLockElement === renderer.domElement) {
-      document.exitPointerLock();
-    }
-    if (exploreMode) {
-      playerPos.set(camera.position.x, PLAYER_EYE_HEIGHT, camera.position.z);
-      resolvePlayerCollisions(playerPos, gasStation.isDoorOpen());
-      velocity.set(0, 0, 0);
-      verticalVel = 0;
-      onGround = true;
-      syncYawPitchFromCamera();
-    } else {
-      targetFov = BASE_FOV;
-    }
-    updateExploreUi();
-  });
-
-  btnFlashlight.addEventListener('click', toggleFlashlight);
-  btnPhoto.addEventListener('click', requestPhoto);
-  btnLightning.addEventListener('click', triggerLightningNow);
-  btnUfo.addEventListener('click', triggerUfoNow);
-
-  btnHudToggle.addEventListener('click', () => {
-    hud.toggleVisibility();
-  });
-
-  sliderEl.addEventListener('input', (e) => {
-    timelineTime = parseFloat(e.target.value);
-  });
-
-  document.querySelectorAll('.chapter-dot').forEach((btn) => {
-    btn.addEventListener('click', () => {
-      timelineTime = parseFloat(btn.dataset.time);
-    });
-  });
-
-  // Keyboard shortcuts & Free Explore controls
-  window.addEventListener('keydown', (e) => {
-    keys.add(e.code);
-    if (e.code === 'Space') {
-      if (!exploreMode) {
-        e.preventDefault();
-        isPlaying = !isPlaying;
-        updatePlayButton();
-      } else if (seatedOnBench) {
-        e.preventDefault();
-        standUpFromBench();
-      } else if (onGround) {
-        e.preventDefault();
-        verticalVel = 4.15;
-        onGround = false;
-      }
-    } else if (e.code === 'KeyH') {
-      hud.toggleVisibility();
-    } else if (e.code === 'KeyF' && exploreMode) {
-      toggleFlashlight();
-    } else if (e.code === 'KeyP' && exploreMode) {
-      requestPhoto();
-    } else if (e.code === 'KeyL' && exploreMode) {
-      triggerLightningNow();
-    } else if (e.code === 'KeyU' && exploreMode) {
-      triggerUfoNow();
-    } else if (e.code === 'KeyE' && exploreMode && activeInteractable) {
-      activeInteractable.onTrigger();
-    } else if (
-      seatedOnBench &&
-      (e.code === 'KeyW' || e.code === 'KeyA' || e.code === 'KeyS' || e.code === 'KeyD')
-    ) {
-      standUpFromBench();
-    }
-  });
-  window.addEventListener('keyup', (e) => keys.delete(e.code));
-
-  // Optical Bodycam Zoom via Mouse Wheel or Right-Click hold
-  window.addEventListener('wheel', (e) => {
-    if (!exploreMode) return;
-    targetFov = THREE.MathUtils.clamp(targetFov + e.deltaY * 0.03, ZOOM_FOV, BASE_FOV);
-  }, { passive: true });
-
-  renderer.domElement.addEventListener('contextmenu', (e) => {
-    if (exploreMode) e.preventDefault();
-  });
-
-  // Pointer Lock + Mouse Drag Fallback for FPS Look
-  renderer.domElement.addEventListener('click', (e) => {
-    if (!exploreMode || e.button !== 0) return;
-    if (document.pointerLockElement !== renderer.domElement) {
-      try {
-        const res = renderer.domElement.requestPointerLock();
-        if (res && typeof res.catch === 'function') {
-          res.catch(() => {});
-        }
-      } catch {
-        // Fallback drag look remains active
       }
     }
-  });
+    const direction=route&&!guide?(reroute?'Fußweg wird angepasst …':'M · Fußweg neu berechnen'):
+      heading(player,yaw,waypoint,guide)+(guide?.stairs?' · '+guide.stairs:'')+(route?'':' · Luftlinie')+(keys.has('KeyQ')?' · Kurs halten':'');
+    if(bearing.textContent!==direction)bearing.textContent=direction;
+  }
+}
+function closeMap(){
+  updateBearing();
+  floorView=false;
+  map.hidden=get('mapTools').hidden=true;
+  resume();
+}
+get('returnMap').onclick=closeMap;
+const blocked=()=>dispatchDialog.open||radio.open||pause.open||journal.open||!map.hidden||document.hidden;
+function freeze(){
+  saveLocation();
+  keys.clear();photo=false;exposeFrame=false;
+  audio.pause();
+}
+function thaw(){
+  keys.clear();
+  adaptive.reset();
+  meter.reset();
+  if(pendingResize)resize();
+  last=performance.now();
+  if(started)audio.setEnabled(true);
+}
+function showPause(relock=!!document.pointerLockElement){
+  if(!loaded||dispatchDialog.open||radio.open||pause.open||journal.open||!map.hidden)return;
+  wasLocked=relock;
+  freeze();
+  get('locationState').textContent=locationName(world,player,feet)+(locationSaved?' · Position gespeichert':' · Position nicht gespeichert');
+  get('pauseGoal').textContent=get('objective').textContent;
+  manual.open=false;pause.showModal();pause.scrollTop=0;
+  if(document.pointerLockElement)document.exitPointerLock();
+}
+get('continue').onclick=resume;
+function showRoute(point){
+  journal.close();
+  map.hidden=get('mapTools').hidden=false;
+  pin(point);
+  picker.focus({preventScroll:true});
+}
+const pages=journalTabs(journal,showRoute);
+get('notes').onclick=openJournal;
+for(const dialog of [journal,pause])dialog.oncancel=e=>{e.preventDefault();resume()};
+function objective(){
+  get('objective').textContent=log.closed&&log.canDispatch(bus.line)?'Sende den Nachtrag in Werk 04':tracking?'Beobachte den Himmel über dem See':log.objective();
+  get('count').textContent='LOG '+world.clues.filter(c=>c.found).length+'/'+world.clues.length;
+}
+function openJournal(event){
+  const showTicket=ticketPending;
+  const reading=event==='notice'||showTicket;
+  ticketPending=false;
+  files.render(records,reading?notice:undefined);
+  get('busRoute').hidden=!files.found.size;
+  get('busRoute').onclick=()=>showRoute(busPoint);
+  const line=bus.line;
+  const caseNote=line.stamped?punchFinding+(log.order?'':' Sende mit E am Funkgerät in Werk 04 den Fahrbefehl, sobald der Einsatzbericht fertig ist.'):line.traced?railFinding+' '+punchHint:railHint;
+  const caseTarget=line.stamped?mapPoints()[0]:line.traced?punchPoint:line.recorded?railPoint:nextPassenger()??mapPoints()[0];
+  get('ticket').hidden=!line.ticket;
+  get('punches').textContent='4 '+[...'313'].map((c,i)=>i<line.punches?c:'○').join(' ')+' kHz';
+  get('returnNote').textContent=line.recorded?caseNote:nextPassenger()?
+    'Auf der Straße zum Werk warten drei Fahrgäste. Schalte die Lampe aus und zeige ihnen den Fahrschein.':
+    'Am Funkgerät in Werk 04 mit R die Frequenz vom Fahrschein einstellen und mit E aufzeichnen.';
+  const routeButton=get('returnRoute');
+  routeButton.hidden=!!log.order;
+  routeButton.textContent='↗ '+caseTarget.title;
+  routeButton.onclick=()=>showRoute(caseTarget);
+  const nextFile=files.next(world.houses,player),button=get('nextNotice');
+  button.hidden=!nextFile;
+  if(nextFile){
+    button.textContent='↗ '+nextFile.title+' auf der Karte';
+    button.onclick=()=>showRoute(nextFile);
+  }
+  if(reading){records.open=true;pages.select(0,false)}
+  if(pause.open)pause.close();
+  else wasLocked=!!document.pointerLockElement;
+  freeze();
+  resetConfirm=false;
+  get('reset').textContent='Neuer Einsatz';
+  get('entries').replaceChildren(...world.clues.map((clue,i)=>{
+    const item=document.createElement('li'),heading=document.createElement('b');
+    heading.textContent=titles[i];
+    item.append(heading,clue.found?clue.message:'Noch nicht untersucht');
+    if(!clue.found)item.className='missing';
+    return item;
+  }));
+  const receipt=get('receipt');
+  receipt.hidden=!log.order;
+  receipt.textContent=log.order==='ridge'?
+    '00:06 · PASSHÖHE　/　„Drei ausgestiegen. Der Wagen kommt leer zurück.“ Im Rauschen zählt jemand die Blinkzeichen am Kirchplatz. Bei vier reißt die Verbindung ab.':
+    '00:06 · KIRCHPLATZ　/　„Wir haben sie. Vier an Bord.“ Dann Wasser, dicht am Mikrofon. Auf der nächsten Aufnahme klopfen vier Hände gegen Glas.';
+  if(log.order)receipt.append(' Ruf die Linie 4417 an der Haltestelle und prüfe die Fenster. '+(log.lit?beaconFinding(log.order):' Rechts am Kirchenportal blinkt ein Schaltkasten. Bring alle vier Lampen zum Leuchten.'));
+  get('outcome').textContent=log.closed?'„Bericht empfangen, Einheit 4417. Ihre Stimme ist schon auf dem Band von 1962.“':
+    (log.observed?'Überflug aufgezeichnet. ':'')+get('objective').textContent;
+  const messages=get('messages');
+  messages.open=true;
+  const transmissions=stations(line),received=log.received+Number(line.recorded);
+  get('radioHelp').hidden=received===transmissions.length;
+  messages.hidden=!world.clues[0].found&&!received&&!line.ticket;
+  messages.querySelector('summary').textContent='Kurzwelle · '+received+' / '+transmissions.length;
+  messages.querySelector('div').replaceChildren(...transmissions.map(entry=>{
+    const p=document.createElement('p');
+    p.textContent=log.heard(entry)?entry.khz+' kHz · '+entry.source+' · '+entry.text:'R in Werk 04 · Suche zwischen '+(entry.khz-20)+' und '+(entry.khz+20)+' kHz';
+    if(entry===dispatch)p.textContent=line.recorded?'4313 kHz · '+entry.source+' · '+entry.text+' '+caseNote:'Fahrschein 313 · 4313 kHz · In Werk 04 aufzeichnen';
+    if(entry.khz===4417&&log.heard(entry))p.append(' · '+windowNote(log)+' '+lightNote(log));
+    if(entry.khz===4256&&log.canFlood)p.append(' · '+(log.flooded?floodFinding:floodHint));
+    if(entry.khz===4542&&log.canReverse)p.append(' · '+(log.reversed?sacristyAnswer:sacristyHint));
+    return p;
+  }));
+  get('echoes').open=true;
+  get('echoTitle').textContent='Lottes Film · Optional · '+log.echoCount+'/'+echoes.length;
+  get('exposureNote').hidden=log.echoCount!==echoes.length;
+  get('exposureNote').textContent=log.exposed?finding+' Wiederholbar am Fenster.':instructions;
+  get('echoNotes').replaceChildren(...echoes.map(e=>{
+    const note=document.createElement('p'),title=document.createElement('b');
+    title.textContent=e.title;
+    note.append(title,log.hasEcho(e)?e.text:e.hint);
+    if(log.hasEcho(e)){
+      const view=document.createElement('details'),toggle=document.createElement('summary');
+      toggle.textContent='Fundstück ansehen';
+      view.append(toggle,documentSheet(e));
+      const entry=document.createElement('div');
+      entry.append(note,view);
+      return entry;
+    }
+    return note;
+  }));
+  get('flightTask').hidden=!world.clues[3].found&&!log.trail;
+  get('flightTask').textContent=log.trail?
+    'Nadir · '+traceNotes[log.trail]:
+    'Optional · Fotografiere den Flugkörper mit P, während der Lichtstrahl aktiv ist. Halte die Sicht frei. Das Tonband in der Kirche startet den Überflug erneut.';
+  get('glassNote').hidden=!log.lit;
+  get('glassNote').textContent=album.glass?glassNote(log.order):glassHint;
+  if(log.lit)receipt.append(' '+get('glassNote').textContent);
+  contactSheet(album,get('series'));
+  if(!album.entries.length)get('series').open=true;
+  showArchive(album,get('archive'));
+  get('saved').textContent=log.volatile?'Speichern nicht verfügbar':'Hinweise lokal gespeichert';
+  pages.prepare(mapPoints(),log,tracking);
+  if(world.clues[0].found)guidebook.journal();
+  journal.showModal();
+  journal.querySelector('[role=tab][aria-selected="true"]').focus();
+  journal.querySelector('[role=tabpanel]:not([hidden])').scrollTop=0;
+  if(reading){records.querySelector('summary').focus();(showTicket?get('ticket'):records).scrollIntoView({block:'start'})}
+  if(document.pointerLockElement)document.exitPointerLock();
+}
+function resume(){
+  if(dispatchDialog.open)dispatchDialog.close();
+  if(journal.open)journal.close();
+  if(pause.open)pause.close();
+  thaw();
+  if(wasLocked&&!document.pointerLockElement)lockMouse();
+}
+get('resume').onclick=resume;
+get('reset').onclick=()=>{
+  if(!resetConfirm){resetConfirm=true;get('reset').textContent='Fortschritt löschen?';return}
+  ticketPending=false;bus.line.reset();files.reset();guidebook.restarted();progress.reset();album.reset();log.reset();location.reload();
+};
 
-  document.addEventListener('pointerlockchange', updateExploreUi);
-
-  renderer.domElement.addEventListener('mousedown', (e) => {
-    if (!exploreMode) return;
-    if (e.button === 2) {
-      targetFov = ZOOM_FOV;
+function toast(message){
+  get('toast').textContent=message;toastEnd=t+6.5;
+}
+function startPlaying(){
+  if(started)return;
+  started=true;audio.setEnabled(true);
+  get('startHint').hidden=true;
+}
+function lockMouse(){
+  const fallback=()=>toast('Zum Umschauen mit gedrückter Maustaste ziehen.');
+  if(!renderer.domElement.requestPointerLock)return fallback();
+  try{renderer.domElement.requestPointerLock()?.catch(fallback)}catch{fallback()}
+}
+renderer.domElement.onclick=()=>{
+  if(!loaded||blocked())return;
+  startPlaying();
+  if(!document.pointerLockElement)lockMouse();
+};
+addEventListener('mousemove',e=>{
+  if(blocked()||(!document.pointerLockElement&&!e.buttons))return;
+  const zoom=lookZoom();
+  yaw-=e.movementX*.002*lookSettings.mouse/100/zoom;
+  pitch=mousePitch(pitch,e.movementY,lookSettings,zoom);
+});
+addEventListener('wheel',e=>{if(!loaded||blocked()||e.ctrlKey)return;lens.wheel(e.deltaY*(e.deltaMode===1?16:1))});
+addEventListener('blur',()=>{keys.clear();if(radio.open)audio.pause();else if(started)showPause()});
+addEventListener('focus',()=>{if(radio.open&&!document.hidden)audio.setEnabled(true)});
+document.addEventListener('visibilitychange',()=>{
+  if(document.hidden){freeze();if(started)showPause()}
+  else if(radio.open)audio.setEnabled(true);
+  else if(!blocked())thaw();
+});
+document.addEventListener('pointerlockchange',()=>{
+  keys.clear();
+  if(!document.pointerLockElement&&started&&!blocked())showPause(true);
+  get('startHint').hidden=!!document.pointerLockElement;
+});
+addEventListener('keyup',e=>keys.delete(e.code));
+addEventListener('keydown',e=>{
+  if(e.repeat||!loaded||e.ctrlKey||e.metaKey||e.altKey)return;
+  if(dispatchDialog.open)return;
+  if(e.code==='F3'){e.preventDefault();meter.toggle();return}
+  if(e.code==='F1'&&!radio.open&&!journal.open&&map.hidden){
+    e.preventDefault();
+    if(!pause.open)showPause();
+    manual.open=!manual.open;
+    manual.querySelector('summary').focus();
+    if(manual.open)manual.scrollIntoView({block:'start'});
+    else pause.scrollTop=0;
+    return;
+  }
+  if(radio.open){
+    if(e.code==='KeyR')closeRadio();
+    if(e.code==='KeyE')receiverUI.capture();
+    return;
+  }
+  if(!blocked()&&(e.code.startsWith('Arrow')||/^Key[WASDIKQEFCP]$/.test(e.code)))startPlaying();
+  if(!blocked()&&glass.key(e.code,toast)){e.preventDefault();return}
+  if(e.code==='KeyR'&&!blocked()&&(flood.active||nearest===world.clues[1]&&log.canFlood)){
+    flood.toggle();audio.interference();get('toast').textContent='';return;
+  }
+  if(!blocked()&&nearest===world.clues[3]&&log.canReverse){
+    if(e.code==='KeyR'){
+      tape.start();audio.interact(2);get('toast').textContent='';return;
+    }
+    if(tape.active&&(e.code==='ArrowLeft'||e.code==='ArrowRight')){
+      e.preventDefault();
+      const side=e.code==='ArrowLeft'?-1:1;
+      const result=tape.answer(side);
+      if(result==='retry'){audio.interference();toast('Falsche Seite · Beginne beim letzten Licht.')}
+      if(result==='match'){world.ring(side);audio.interact(2);get('toast').textContent=''}
+      if(result==='done'){
+        log.decode();world.ring(0);audio.rewindBell(0);toast(sacristyAnswer);
+        pages.select(1,false);
+      }
       return;
     }
-    if (document.pointerLockElement === renderer.domElement) return;
-    isDragging = true;
-    lastMouseX = e.clientX;
-    lastMouseY = e.clientY;
-  });
-  window.addEventListener('mouseup', (e) => {
-    if (e.button === 2 && exploreMode) {
-      targetFov = BASE_FOV;
-    }
-    isDragging = false;
-  });
-  window.addEventListener('mousemove', (e) => {
-    if (!exploreMode) return;
-    if (document.pointerLockElement === renderer.domElement) {
-      yaw -= e.movementX * 0.0022;
-      pitch = THREE.MathUtils.clamp(pitch - e.movementY * 0.0022, -1.38, 1.38);
-    } else if (isDragging) {
-      const dx = e.clientX - lastMouseX;
-      const dy = e.clientY - lastMouseY;
-      lastMouseX = e.clientX;
-      lastMouseY = e.clientY;
-      yaw -= dx * 0.0032;
-      pitch = THREE.MathUtils.clamp(pitch - dy * 0.0032, -1.38, 1.38);
-    }
-  });
-
-  updateExploreUi();
-
-  // Resize Handler
-  window.addEventListener('resize', () => {
-    const w = window.innerWidth;
-    const h = window.innerHeight;
-    camera.aspect = w / h;
-    camera.updateProjectionMatrix();
-    renderer.setSize(w, h);
-    env.resize(w, h);
-    post.resize(w, h);
-  });
-
-  // Expose debug helper on window for verification
-  window.__ALIEN_SCENE__ = {
-    seek(sec) {
-      timelineTime = THREE.MathUtils.clamp(sec, 0, TIMELINE_DURATION);
-    },
-    setPaused(paused) {
-      isPlaying = !paused;
-      updatePlayButton();
-    },
-    setExplore(enabled) {
-      exploreMode = Boolean(enabled);
-      if (exploreMode) syncYawPitchFromCamera();
-      updateExploreUi();
-    },
-    getState() {
-      return {
-        timelineTime,
-        isPlaying,
-        exploreMode,
-        flashlightOn,
-        powerOn: gasStation.isPowerOn(),
-        doorOpen: gasStation.isDoorOpen(),
-        position: { x: camera.position.x, y: camera.position.y, z: camera.position.z },
-        yaw,
-        pitch,
-      };
-    },
-  };
-
-  // Animation Loop
-  const camPos = new THREE.Vector3();
-  const camLook = new THREE.Vector3();
-  const moveForward = new THREE.Vector3();
-  const moveRight = new THREE.Vector3();
-  const wishDir = new THREE.Vector3();
-  const camForward = new THREE.Vector3();
-  const tmpDelta = new THREE.Vector3();
-  const smoothFlashTarget = new THREE.Vector3();
-  let lastFrame = performance.now();
-
-  function animate(now) {
-    requestAnimationFrame(animate);
-    const dt = Math.min(0.05, (now - lastFrame) * 0.001);
-    lastFrame = now;
-    const elapsed = now * 0.001;
-
-    if (isPlaying) {
-      timelineTime += dt;
-      if (timelineTime >= TIMELINE_DURATION) {
-        timelineTime = 0;
-      }
-    }
-
-    const beam = ufoAndCow.getBeamState(timelineTime);
-    let emLevel = 0;
-
-    // Smooth optical zoom FOV interpolation
-    if (Math.abs(camera.fov - targetFov) > 0.05) {
-      camera.fov = THREE.MathUtils.lerp(camera.fov, targetFov, 1 - Math.exp(-10 * dt));
-      camera.updateProjectionMatrix();
-    }
-
-    // Update Camera
-    if (!exploreMode) {
-      evaluateCinematicCamera(timelineTime, camPos, camLook);
-      camera.position.copy(camPos);
-      camera.lookAt(camLook);
-      emLevel = beam.ufoProximity * 0.35;
-    } else {
-      const euler = new THREE.Euler(pitch, yaw, 0, 'YXZ');
-      camera.quaternion.setFromEuler(euler);
-
-      if (seatedOnBench) {
-        const seatTarget = new THREE.Vector3(-8.28, 1.16, -3.7);
-        playerPos.lerp(seatTarget, 1 - Math.exp(-8 * dt));
-        camera.position.copy(playerPos);
-      } else {
-        const sprinting = keys.has('ShiftLeft') || keys.has('ShiftRight');
-        const maxSpeed = sprinting ? 8.5 : 4.2;
-        moveForward.set(0, 0, -1).applyEuler(new THREE.Euler(0, yaw, 0)).normalize();
-        moveRight.set(1, 0, 0).applyEuler(new THREE.Euler(0, yaw, 0)).normalize();
-
-        wishDir.set(0, 0, 0);
-        if (keys.has('KeyW') || keys.has('ArrowUp')) wishDir.add(moveForward);
-        if (keys.has('KeyS') || keys.has('ArrowDown')) wishDir.sub(moveForward);
-        if (keys.has('KeyD') || keys.has('ArrowRight')) wishDir.add(moveRight);
-        if (keys.has('KeyA') || keys.has('ArrowLeft')) wishDir.sub(moveRight);
-
-        if (wishDir.lengthSq() > 0) {
-          wishDir.normalize().multiplyScalar(maxSpeed);
-        }
-
-        const accel = wishDir.lengthSq() > 0 ? 12.0 : 10.0;
-        const blend = 1 - Math.exp(-accel * dt);
-        velocity.x = THREE.MathUtils.lerp(velocity.x, wishDir.x, blend);
-        velocity.z = THREE.MathUtils.lerp(velocity.z, wishDir.z, blend);
-
-        playerPos.x += velocity.x * dt;
-        playerPos.z += velocity.z * dt;
-        resolvePlayerCollisions(playerPos, gasStation.isDoorOpen());
-
-        // Check UFO tractor beam levitation & EM interference
-        const distToBeam = Math.hypot(playerPos.x - beam.center.x, playerPos.z - beam.center.z);
-        const inBeam = beam.active && distToBeam < beam.radius;
-        const distToUfo = Math.hypot(playerPos.x - beam.center.x, playerPos.z - beam.center.z);
-        const ufoProxFactor = THREE.MathUtils.clamp(1 - distToUfo / 32, 0, 1);
-        emLevel = beam.ufoProximity * ufoProxFactor * 0.55 + (inBeam ? beam.intensity * 0.85 : 0);
-
-        if (inBeam) {
-          const targetLiftY = 4.25 + Math.sin(elapsed * 2.4) * 0.16;
-          playerPos.y = THREE.MathUtils.lerp(playerPos.y, targetLiftY, 1 - Math.exp(-2.2 * dt));
-          verticalVel = 0;
-          onGround = false;
-        } else if (!onGround) {
-          verticalVel -= (playerPos.y > PLAYER_EYE_HEIGHT + 0.6 ? 6.5 : 14.5) * dt;
-          playerPos.y += verticalVel * dt;
-          if (playerPos.y <= PLAYER_EYE_HEIGHT) {
-            const impact = Math.abs(verticalVel);
-            playerPos.y = PLAYER_EYE_HEIGHT;
-            verticalVel = 0;
-            onGround = true;
-            if (impact > 1.8) {
-              landingDip = -THREE.MathUtils.clamp(impact * 0.016, 0.025, 0.075);
-              audio.playFootstep(false);
-            }
-          }
-        }
-        landingDip = THREE.MathUtils.lerp(landingDip, 0, 1 - Math.exp(-14 * dt));
-
-        // Subtle bodycam walking bob & footsteps
-        const hSpeed = Math.hypot(velocity.x, velocity.z);
-        walkPhase += dt * (hSpeed * 2.15);
-        const stepIdx = Math.floor(walkPhase / Math.PI);
-        if (onGround && hSpeed > 1.3 && stepIdx !== lastStepIndex) {
-          lastStepIndex = stepIdx;
-          audio.playFootstep(sprinting);
-        }
-
-        const bobAmp = onGround ? THREE.MathUtils.clamp(hSpeed / 8.5, 0, 1) * 0.036 : 0;
-        const breathBob = Math.sin(elapsed * 1.4) * 0.008;
-
-        camera.position.set(
-          playerPos.x,
-          playerPos.y + landingDip + Math.sin(walkPhase) * bobAmp + breathBob,
-          playerPos.z
-        );
-      }
-
-      // Update closest interactable prompt
-      camera.getWorldDirection(camForward);
-      let best = null;
-      let bestScore = Infinity;
-      for (const item of interactables) {
-        tmpDelta.subVectors(item.pos, camera.position);
-        const dist = tmpDelta.length();
-        if (dist <= item.range) {
-          const facing = tmpDelta.normalize().dot(camForward);
-          if (facing > 0.3 && dist < bestScore) {
-            bestScore = dist;
-            best = item;
-          }
-        }
-      }
-      activeInteractable = best;
-      hud.setInteractPrompt(best ? best.getLabel() : '');
-    }
-
-    // Tactical Flashlight transform, dynamic shadow state & flicker during intense EM
-    if (exploreMode && flashlightOn) {
-      camera.getWorldDirection(camForward);
-      flashlight.position.copy(camera.position).addScaledVector(camForward, 0.25);
-      flashlight.position.y -= 0.14;
-      const targetAim = camera.position.clone().addScaledVector(camForward, 14);
-      if (smoothFlashTarget.lengthSq() === 0) smoothFlashTarget.copy(targetAim);
-      smoothFlashTarget.lerp(targetAim, 1 - Math.exp(-18 * dt));
-      flashTarget.position.copy(smoothFlashTarget);
-      const flashFlick = emLevel > 0.45 && Math.sin(elapsed * 47) > 0.3 ? 0.35 : 1.0;
-      flashlight.intensity = 22 * flashFlick;
-      flashlight.castShadow = true;
-    } else {
-      flashlight.intensity = 0;
-      flashlight.castShadow = false;
-    }
-
-    // Update Dynamic World Modules
-    env.skyUniforms.uTime.value = elapsed;
-    env.updateMist(elapsed);
-    gasStation.update(elapsed, dt, emLevel);
-    const hazardTicked = vehicles.update(timelineTime, dt, elapsed);
-    if (hazardTicked && camera.position.distanceTo(new THREE.Vector3(-4.85, 1.0, -3.7)) < 14) {
-      audio.playHazardTick();
-    }
-    ufoAndCow.update(timelineTime, dt, env.skyUniforms);
-    weather.update(timelineTime, elapsed, dt, camera.position, env.skyUniforms);
-    worldExpansion.update(elapsed, dt);
-    audio.update(timelineTime, isPlaying);
-
-    // Render Planar Wet-Ground Reflection Pass, then Main Post-Processed Frame
-    env.updateReflection(elapsed);
-    post.setExtraGlitch(exploreMode ? emLevel * 0.65 : 0);
-    post.update(exploreMode ? 0 : timelineTime, elapsed);
-    post.composer.render();
-
-    // Capture Bodycam Evidence Snapshot synchronously right after render
-    if (capturePhotoRequested) {
-      capturePhotoRequested = false;
-      try {
-        const dataUrl = renderer.domElement.toDataURL('image/jpeg', 0.72);
-        const ufoVisible = beam.ufoProximity > 0.05;
-        if (ufoVisible) {
-          logClue('ufo_photo', 'BEWEISFOTO: UNBEKANNTES FLUGOBJEKT ERFASST');
-        }
-        hud.showPhotoSnapshot(
-          dataUrl,
-          ufoVisible ? 'BEWEIS: UFO AUFGENOMMEN' : 'BEWEISFOTO GESPEICHERT'
-        );
-      } catch {
-        hud.showToast('FOTO-AUFNAHME FEHLGESCHLAGEN');
-      }
-    }
-
-    // Update Bodycam HUD
-    const zoomFactor = BASE_FOV / camera.fov;
-    hud.update(timelineTime, camera, audio.getLevels(timelineTime), zoomFactor, exploreMode && emLevel > 0.35);
   }
-
-  requestAnimationFrame(animate);
+  if(e.code==='KeyR'&&!blocked()&&nearest===world.clues[0]){openRadio();return}
+  if(e.code==='KeyJ'&&map.hidden){if(journal.open)resume();else openJournal();return}
+  if(journal.open&&/^Digit[1-4]$/.test(e.code)){
+    e.preventDefault();pages.select(Number(e.code.at(-1))-1);return;
+  }
+  if(journal.open||pause.open)return;
+  if(e.code==='Escape'&&map.hidden){
+    e.preventDefault();showPause();return;
+  }
+  const showGoal=e.code==='KeyG'&&!e.ctrlKey&&!e.metaKey&&map.hidden;
+  if(showGoal){
+    const next=log.target();
+    if(tracking||next<0){toast(tracking?'Beobachte den Himmel über dem See.':'Einsatz abgeschlossen · Auf M findest du weitere Ziele.');return}
+    waypoint=mapPoints().find(p=>p.id==='main'+next);
+  }
+  if(e.code==='KeyM'||showGoal||(!map.hidden&&e.code==='Escape')){
+    if(map.hidden){
+      map.hidden=get('mapTools').hidden=false;
+      freeze();
+      wasLocked=!!document.pointerLockElement;
+      if(wasLocked)document.exitPointerLock();
+      refreshMap();
+      picker.focus({preventScroll:true});
+    }else closeMap();
+    return;
+  }
+  if(!map.hidden){
+    if(e.code==='KeyB'&&!floorButton.hidden){e.preventDefault();floorButton.click();return}
+    if(e.code==='Delete'||e.code==='Backspace'){e.preventDefault();pin(null)}
+    if(/^Digit[1-4]$/.test(e.code)){e.preventDefault();pin(points[Number(e.code.at(-1))-1])}
+    return;
+  }
+  if(!lens.active){
+    const signal=beacon.input(e.code,toast);
+    if(signal){
+      e.preventDefault();
+      if(signal==='done'){
+        pages.select(0,false);
+        if(waypoint?.id==='beacon')pin(null);
+      }
+      return;
+    }
+    const action=punch.input(e.code,toast);
+    if(action){
+      e.preventDefault();
+      if(action==='done'){
+        ticketPending=true;objective();
+        if(waypoint?.id==='clock')pin(null);
+      }
+      return;
+    }
+  }
+  if(lens.key(e.code)){
+    if(e.code==='KeyC'){keys.delete('ArrowUp');keys.delete('ArrowDown')}
+    e.preventDefault();return;
+  }
+  if(e.code==='Home'){e.preventDefault();pitch=0;return}
+  if(e.code.startsWith('Arrow'))e.preventDefault();
+  if(e.code==='KeyQ'&&!waypoint)toast('Wähle mit G das Einsatzziel oder setze auf M eine Marke.');
+  keys.add(e.code);
+  if(e.code==='KeyF')torch.visible=!torch.visible;
+  if(e.code==='KeyP')photo=true;
+  if(e.code==='KeyE'&&rail.use(t,toast)){
+    if(bus.line.traced){ticketPending=true;if(!waypoint||waypoint.id==='guard')pin(punchPoint)}
+    return;
+  }
+  if(e.code==='KeyE'&&passengerPrompt.startsWith('[E]')){
+    const target=nextPassenger();
+    if(!target||!bus.line.punch())return;
+    passengerPrompt='';
+    audio.rewindBell(0);
+    const next=nextPassenger();
+    toast(target.voice+' · '+(next?'Lochung '+bus.line.punches+'/3':'4313 kHz · Werk 04'));
+    ticketPending=true;
+    if(!waypoint||waypoint.id===target.id||waypoint.id==='bus')pin(next??mapPoints()[0]);
+    return;
+  }
+  if(e.code==='KeyE'&&busPrompt){
+    const hadTicket=bus.line.ticket;
+    const message=bus.use();
+    if(!hadTicket&&bus.line.ticket){
+      ticketPending=true;
+      if(!waypoint||waypoint.id==='bus')pin(nextPassenger());
+    }
+    if(message)toast(message);
+    return;
+  }
+  if(e.code==='KeyE'&&notice!==undefined){
+    files.read(notice);openJournal('notice');return;
+  }
+  if(e.code==='KeyE'&&filmView?.action){
+    exposeFrame=true;
+    return;
+  }
+  if(e.code==='KeyE'&&!filmView&&nearest){
+    if(nearest===trace){
+      if(log.sample()){audio.interference();toast(traceNotes[2])}
+      return;
+    }
+    if(nearest.plan){
+      const fresh=log.discover(nearest);
+      if(nearest.plan==='photo')audio.playShutter();
+      else audio.interact(nearest.plan==='radio'?0:2);
+      const complete=log.echoCount===echoes.length;
+      toast(nearest.text+(fresh?(complete?' · Neue Aufgabe im Protokoll · J':' · Im Protokoll · J'):''));
+      if(fresh)pages.select(2,false);
+      return;
+    }
+    tape.stop();
+    const index=world.clues.indexOf(nearest);
+    if(index===0&&log.canDispatch(bus.line)){askOrder();return}
+    const sending=index===0&&log.ready();
+    const message=log.use(index);pages.select(0,false);
+    audio.interact(index);
+    objective();
+    if(sending){openJournal();return}
+    if(index===3&&visitor.arm()){
+      tracking=true;objective();audio.interference();
+      toast(nearest.message+'  ·  Draußen über dem See flackert ein Licht.');
+    }else toast(message);
+  }
+});
+const progress=checkpoint(world);
+const restored=progress.read(mapPoints());
+let feet=world.floor(player.x,player.z),locationSaved=false;
+if(restored){
+  feet=restored.feet;player.set(restored.x,feet+1.67,restored.z);
+  yaw=restored.yaw;pitch=restored.pitch;torch.visible=restored.torch;
+  waypoint=restored.waypoint;
+  if(waypoint)refreshMap();
 }
+function saveLocation(){
+  if(loaded)locationSaved=progress.write(player,feet,yaw,pitch,torch.visible,waypoint);
+}
+addEventListener('pagehide',saveLocation);
+get('returnStart').onclick=()=>{
+  player.set(0,world.floor(0,27)+1.67,27);feet=world.floor(0,27);
+  yaw=0;pitch=-.055;step=0;nearest=null;filmView=null;
+  if(lens.active)lens.key('KeyC');
+  camera.fov=60;camera.updateProjectionMatrix();
+  if(flood.active)flood.toggle();
+  busPrompt=passengerPrompt='';
+  tape.stop();
+  if(waypoint)refreshMap();
+  saveLocation();resume();toast('Zurück am Werk · Hinweise behalten');
+};
+function walk(nx,nz){
+  const next=world.move(player.x,player.z,nx,nz,feet);
+  if(next===null)return;
+  if(nx!==player.x||nz!==player.z)guidebook.walked();
+  step+=Math.hypot(nx-player.x,nz-player.z);
+  feet=next;player.x=nx;player.z=nz;
+}
+function frame(now){
+  if(blocked()){
+    last=now;requestAnimationFrame(frame);return;
+  }
+  adapt(now-last);
+  const query=meter.begin(now);
+  const dt=T.MathUtils.clamp((now-last)/1000,0,.06);last=now;t+=dt;
+  if(toastEnd&&t>=toastEnd){get('toast').textContent='';toastEnd=0}
+  const down=code=>Number(keys.has(code));
+  let forward=down('KeyW');
+  if(keys.size){
+    const aim=turnCamera(keys,dt,lookSettings,lookZoom(),yaw,pitch,player,waypoint&&route?guide:waypoint);
+    yaw=aim.yaw;pitch=aim.pitch;
+    if(aim.wait||waypoint&&route&&!guide&&keys.has('KeyQ'))forward=0;
+  }
+  const sprint=down('ShiftLeft')||down('ShiftRight');
+  const v=new T.Vector3(down('KeyD')-down('KeyA'),0,down('KeyS')-forward)
+    .normalize().applyAxisAngle(new T.Vector3(0,1,0),yaw).multiplyScalar(dt*(sprint?6:3));
+  walk(player.x+v.x,player.z);
+  walk(player.x,player.z+v.z);
+  const {x,z}=player;
 
-init();
+  if(waypoint&&waypoint.id!=='pin'&&!waypoint.id.startsWith('main')&&
+    Math.floor(t)!==Math.floor(t-dt)&&!mapPoints().some(p=>p.id===waypoint.id))waypoint=null;
+  if(Math.floor(t/5)!==Math.floor((t-dt)/5))saveLocation();
+  updateBearing();
+  const room=world.indoor(x,z);
+  if(step>1.55){
+    step-=1.55;
+    const surface=room?.id!==undefined?'wood':!room&&(z<-70||Math.abs(x-roadX(z))>3.4)?'mud':'gravel';
+    audio.playFootstep(sprint,surface);
+  }
+  player.y=feet+1.67;
+  camera.position.copy(player);if(lookSettings.bob&&!lens.active)camera.position.y+=Math.sin(step*4)*.025;
+  camera.rotation.set(pitch,yaw,0,'YXZ');
+  nearest=log.trail===1&&Math.hypot(x-trace.x,z-trace.z)<2.35?trace:nearbyEcho(room,x,z,feet)??world.clues.find(p=>Math.hypot(x-p.x,z-p.z)<2.4&&room===world.indoor(p.x,p.z)&&(p!==world.clues[2]||facingTownSign(player,yaw)));
+  filmView=double.update(room,player,yaw,pitch,dt,log.echoCount===echoes.length);
+  let evidence=false;
+  if(exposeFrame){
+    exposeFrame=false;
+    if(double.take(filmView?.action)){
+      audio.playShutter();
+      get('toast').textContent='';
+      if(double.stage===2){
+        evidence=true;log.expose();audio.interference();toast(finding+' · J');
+      }
+      filmView=double.update(room,player,yaw,pitch,0,true);
+    }
+  }
+  film.hidden=!filmView?.opacity||!film.width;
+  if(!film.hidden)film.style.opacity=filmView.opacity;
+  if(nearest!==world.clues[3])tape.stop();
+  const side=tape.tick(dt);
+  if(side){world.ring(side);audio.rewindBell(side)}
+  let prompt='';
+  if(nearest){
+    const index=world.clues.indexOf(nearest);
+    prompt='[E] '+(index<0?nearest.label:log.action(index));
+    if(nearest.plan&&log.hasEcho(nearest))prompt+=' · gelesen';
+    if(index===0&&log.canDispatch(bus.line))prompt=log.closed?'[E] Nachtrag zur Linie 4417':'[E] Fahrbefehl und Bericht';
+    if(index===0)prompt+=' · [R] Kurzwelle';
+    if(index===1&&log.canFlood)prompt+=' · [R] Flutung';
+    if(index===3&&log.canReverse)prompt+=' · [R] Rücklauf';
+  }
+  const floodFrame=flood.tick(dt,camera,Math.hypot(x-world.clues[1].x,z-world.clues[1].z));
+  const immersion=floodFrame?.immersion??0;
+  updateFlood(floodFrame,t);
+  if(floodFrame)prompt=floodFrame.hint;
+  if(floodFrame?.success){
+    log.witnessFlood();audio.rewindBell(0);toast(floodFinding);pages.select(1,false);
+  }
+  const help=guidebook.hint({started,radio:world.clues[0].found,near:nearest===world.clues[0],
+    station:!!room&&z>0,route:waypoint?.id==='main0'&&!!route,
+    detour:bus.line.ticket&&!bus.line.recorded||room?.id!==undefined||tracking||!!floodFrame||!!nearest&&nearest!==world.clues[0]||!!waypoint&&waypoint.id!=='main0'});
+  if(tip.textContent!==help){tip.textContent=help;tip.hidden=!help}
+  if(tape.active)prompt=tape.prompt();
+  if(filmView?.hint)prompt=filmView.hint;
+  const signalPrompt=updateAnswer(dt,t,camera,torch.visible,!!room,toast);
+  if(signalPrompt&&!nearest&&!floodFrame)prompt=signalPrompt;
+  const windowPrompt=glass.update(dt,player,yaw,pitch);
+  if(windowPrompt)prompt=log.reply!==null&&toastEnd>t?'':windowPrompt;
+  notice=filmView?.action||windowPrompt||floodFrame?undefined:findNotice(room,player,yaw,pitch);
+  if(notice!==undefined)prompt='[E] Räumungszettel lesen'+(files.found.has(notice)?' · gelesen':'');
+  busPrompt=bus.update(dt,player,files.found.size>0&&!tracking&&!prompt&&!room,toast);
+  if(busPrompt)prompt=busPrompt;
+  passengerPrompt=updatePassengers(player,yaw,torch.visible,t,renderer.domElement.height,tracking||!!room||!!floodFrame);
+  if(!prompt&&passengerPrompt)prompt=passengerPrompt;
+  else passengerPrompt='';
+  if(nearest===world.clues[0]&&bus.line.punches===3&&!bus.line.recorded)prompt+=' · 4313 kHz';
+  const railPrompt=rail.update(camera,torch.visible,t,!!room||tracking||!!prompt);
+  if(railPrompt)prompt=railPrompt;
+  const clockPrompt=punch.update(dt,t,camera,!!prompt||lens.active||tracking);
+  if(clockPrompt)prompt=clockPrompt;
+  const beaconPrompt=beacon.update(camera,t,!!prompt||lens.active||tracking||!!room);
+  if(beaconPrompt)prompt=beaconPrompt;
+  get('prompt').classList.toggle('atClock',!!clockPrompt||!!beaconPrompt);
+  get('prompt').classList.toggle('atPassenger',!!passengerPrompt);
+  get('prompt').classList.toggle('atNotice',notice!==undefined);
+  get('prompt').classList.toggle('atWindow',!!windowPrompt);
+  if(get('prompt').textContent!==prompt)get('prompt').textContent=prompt;
+  if(Math.floor(t)!==Math.floor(t-dt)||!get('time').textContent)
+    get('time').textContent=new Date((85620+t)*1000).toISOString().slice(11,19);
+  const inside=!!room;
+  const weather=updateRain(t,player,!inside&&immersion<.5,config.lean?'speed':quality);
+  thunderstorm(t,player,yaw,inside,flashes.checked);
+  audio.ambience(inside,x,z,yaw,world.clues[0].found,immersion,weather);
+  updateTrace(log.trail,t,player,audio);
+  followShadows(x,z);world.update(t,player,weather);
+  const interference=visitor.update(dt,player,yaw,inside,!map.hidden||document.hidden);
+  if(tracking&&world.signal.power.value>.5){
+    tracking=false;
+    if(log.record())toast('Überflug im Einsatzprotokoll vermerkt · J');
+    objective();
+  }
+  const scan=world.signal.power.value>.5&&!inside;
+  const direction=scan?frameTarget(camera,world.signal.position.value):'';
+  const finder=get('finder');
+  const rear=bus.focus(camera,lens.active&&!inside&&!scan);
+  const guideShot=rear??(lens.active&&!inside&&!scan?shotGuide(camera,album):null);
+  finder.classList.toggle('atGlass',!!rear);
+  finder.hidden=!guideShot&&(!scan||!!album.sighting);
+  if(!finder.hidden){
+    const cue=guideShot?.text||direction||'[P] Flugkörper fotografieren';
+    if(finder.textContent!==cue)finder.textContent=cue;
+  }
+  post.setExtraGlitch(Math.max(interference,world.clues[0].found ? .24-Math.hypot(x+7,z+75)*.022 : 0));
+  showTrail(route,waypoint&&keys.has('KeyQ')&&!photo&&!lens.active?guide:null,t);
+  post.update(0,t,immersion);post.prepare();post.composer.render();
+  meter.end(query,quality,post.ao);
+  if(!loaded){
+    if(!get('retry').hidden)return;
+    startup.hidden=true;
+    startup.dispatchEvent(new Event('ready'));
+    loaded=true;
+    firstFrame();
+    if(restored)toast('Fortgesetzt · '+locationName(world,player,feet));
+    last=performance.now();
+  }
+  lens.update(yaw);
+  if(double.stage===1&&!film.width)captureFilm(renderer.domElement,film);
+  if(!double.stage&&film.width)film.width=0;
+  if(photo||evidence){
+    let image=renderer.domElement;
+    if(!film.hidden){
+      const print=document.createElement('canvas');
+      print.width=image.width;print.height=image.height;
+      const ctx=print.getContext('2d');
+      ctx.drawImage(image,0,0);
+      ctx.globalCompositeOperation='screen';ctx.globalAlpha=filmView.opacity;
+      ctx.drawImage(film,0,0,print.width,print.height);
+      image=print;
+    }
+    const sighting=photo&&scan&&!direction&&visitor.clearShot();
+    if(sighting)log.startTrail();
+    const negative=photo&&guideShot?.ready&&lineClear(scene,camera,guideShot.shot.target)?guideShot.shot:null;
+    album.add(preview(image),get('time').textContent,negative?.id??(sighting?'flight':evidence),lens.active?lens.metadata(yaw):'');
+    pages.select(3,false);
+    get('archive').open=!negative||!!rear;
+    get('series').open=!!negative&&!rear;
+    if(photo){
+      photo=false;audio.playShutter();
+      const link=document.createElement('a');link.download='Reservoir-'+Date.now()+'.jpg';
+      link.href=image.toDataURL('image/jpeg',.9);link.click();
+      if(negative&&rear){
+        if(waypoint?.id==='rear')pin(null);
+        toast('Abdruck im Glas · Im Fotoarchiv gesichert · J');
+      }else if(negative){
+        toast(negative.name+' · Negativ gesichert · J');
+      }else if(guideShot?.ready)toast('Sicht verdeckt · Standort wechseln');
+      else if(sighting)toast(log.trail===1?'Nadir · Fotobeweis gesichert · Spur auf der Karte · M':'Nadir · Aufnahme aktualisiert · J');
+      else if(scan&&!album.sighting)toast(direction?'Flugkörper mittig ausrichten':'Sicht verdeckt · Standort wechseln');
+      else if(!filmView)toast('Foto im Einsatzprotokoll · J');
+    }
+  }
+  requestAnimationFrame(frame);
+}
+// Load static texture data before compiling the scene with image-based lighting.
+manager.onLoad=()=>{
+  manager.onLoad=manager.onError=manager.onProgress=undefined;
+  if(!get('retry').hidden)return;
+  stage.textContent='Kamera wird vorbereitet …';
+  objective();
+  // Paint the final loading stage before compiling shaders on the first draw.
+  requestAnimationFrame(()=>{
+    last=performance.now();
+    requestAnimationFrame(frame);
+  });
+};
+resolveArrival(restored);
+world.update(0,player);

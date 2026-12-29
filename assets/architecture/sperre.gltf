@@ -1,0 +1,410 @@
+{
+  "asset": {
+    "version": "2.0",
+    "generator": "Altgrund"
+  },
+  "scene": 0,
+  "scenes": [
+    {
+      "nodes": [
+        0
+      ]
+    }
+  ],
+  "nodes": [
+    {
+      "name": "Talsperre",
+      "mesh": 0,
+      "extras": {
+        "beacons": [
+          [
+            -41.14534437854822,
+            38.315,
+            -1.7119999999999962
+          ],
+          [
+            -45.87949676240423,
+            38.315,
+            -16.804000000000002
+          ],
+          [
+            -47.98876630303273,
+            38.315,
+            -31.895999999999994
+          ],
+          [
+            -49.07972762628462,
+            38.315,
+            -46.988
+          ],
+          [
+            -48.90470591508554,
+            38.315,
+            -77.17199999999998
+          ],
+          [
+            -47.913511257117285,
+            38.315,
+            -92.264
+          ],
+          [
+            -46.644808057046546,
+            38.315,
+            -107.356
+          ],
+          [
+            -45.00626551367844,
+            38.315,
+            -122.44800000000001
+          ],
+          [
+            -43.32543890828,
+            38.315,
+            -137.54
+          ]
+        ]
+      }
+    }
+  ],
+  "meshes": [
+    {
+      "name": "Altgrund-West",
+      "primitives": [
+        {
+          "material": 0,
+          "attributes": {
+            "POSITION": 0,
+            "NORMAL": 1,
+            "TEXCOORD_0": 2,
+            "TEXCOORD_1": 3
+          },
+          "indices": 4
+        },
+        {
+          "material": 1,
+          "attributes": {
+            "POSITION": 5,
+            "NORMAL": 6
+          },
+          "indices": 7
+        },
+        {
+          "material": 2,
+          "attributes": {
+            "POSITION": 8,
+            "NORMAL": 9
+          },
+          "indices": 10
+        },
+        {
+          "material": 3,
+          "attributes": {
+            "POSITION": 11,
+            "NORMAL": 12
+          },
+          "indices": 13
+        }
+      ]
+    }
+  ],
+  "materials": [
+    {
+      "name": "Schwergewichtsmauer",
+      "pbrMetallicRoughness": {
+        "metallicFactor": 0,
+        "baseColorTexture": {
+          "index": 0
+        },
+        "metallicRoughnessTexture": {
+          "index": 1,
+          "texCoord": 1
+        }
+      },
+      "normalTexture": {
+        "index": 2,
+        "texCoord": 1,
+        "scale": 0.68
+      }
+    },
+    {
+      "name": "Stahl",
+      "pbrMetallicRoughness": {
+        "baseColorFactor": [
+          0.09,
+          0.08,
+          0.07,
+          1
+        ],
+        "roughnessFactor": 0.42,
+        "metallicFactor": 0.54
+      },
+      "emissiveFactor": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "name": "Warnfeuer",
+      "pbrMetallicRoughness": {
+        "baseColorFactor": [
+          0.09,
+          0.08,
+          0.07,
+          1
+        ],
+        "roughnessFactor": 0.42,
+        "metallicFactor": 0.54
+      },
+      "emissiveFactor": [
+        1,
+        0.01,
+        0
+      ]
+    },
+    {
+      "name": "Leitstand",
+      "pbrMetallicRoughness": {
+        "baseColorFactor": [
+          0.09,
+          0.08,
+          0.07,
+          1
+        ],
+        "roughnessFactor": 0.42,
+        "metallicFactor": 0.54
+      },
+      "emissiveFactor": [
+        1,
+        0.51,
+        0.16
+      ]
+    }
+  ],
+  "textures": [
+    {
+      "source": 0
+    },
+    {
+      "source": 1
+    },
+    {
+      "source": 2
+    }
+  ],
+  "images": [
+    {
+      "uri": "sperre.jpg"
+    },
+    {
+      "uri": "../polyhaven/cracked_concrete_wall_rough_1k.jpg"
+    },
+    {
+      "uri": "../polyhaven/cracked_concrete_wall_nor_gl_1k.jpg"
+    }
+  ],
+  "accessors": [
+    {
+      "bufferView": 0,
+      "type": "VEC3",
+      "count": 16186,
+      "componentType": 5126,
+      "min": [
+        -56.7430419921875,
+        -11,
+        -164
+      ],
+      "max": [
+        -34,
+        42,
+        32
+      ]
+    },
+    {
+      "bufferView": 1,
+      "type": "VEC3",
+      "count": 16186,
+      "componentType": 5126
+    },
+    {
+      "bufferView": 2,
+      "type": "VEC2",
+      "count": 16186,
+      "componentType": 5126
+    },
+    {
+      "bufferView": 3,
+      "type": "VEC2",
+      "count": 16186,
+      "componentType": 5126
+    },
+    {
+      "bufferView": 4,
+      "type": "SCALAR",
+      "count": 59832,
+      "componentType": 5123
+    },
+    {
+      "bufferView": 5,
+      "type": "VEC3",
+      "count": 5640,
+      "componentType": 5126,
+      "min": [
+        -50.7497444152832,
+        33.657501220703125,
+        -149.2570037841797
+      ],
+      "max": [
+        -39.028221130371094,
+        39.25149917602539,
+        8.829000473022461
+      ]
+    },
+    {
+      "bufferView": 6,
+      "type": "VEC3",
+      "count": 5640,
+      "componentType": 5126
+    },
+    {
+      "bufferView": 7,
+      "type": "SCALAR",
+      "count": 8460,
+      "componentType": 5123
+    },
+    {
+      "bufferView": 8,
+      "type": "VEC3",
+      "count": 216,
+      "componentType": 5126,
+      "min": [
+        -49.27472686767578,
+        38.00749969482422,
+        -137.73500061035156
+      ],
+      "max": [
+        -40.95034408569336,
+        38.47249984741211,
+        -1.5169999599456787
+      ]
+    },
+    {
+      "bufferView": 9,
+      "type": "VEC3",
+      "count": 216,
+      "componentType": 5126
+    },
+    {
+      "bufferView": 10,
+      "type": "SCALAR",
+      "count": 324,
+      "componentType": 5123
+    },
+    {
+      "bufferView": 11,
+      "type": "VEC3",
+      "count": 360,
+      "componentType": 5126,
+      "min": [
+        -50.53974533081055,
+        37.964500427246094,
+        -149.1320037841797
+      ],
+      "max": [
+        -38.958221435546875,
+        39.25149917602539,
+        8.703999519348145
+      ]
+    },
+    {
+      "bufferView": 12,
+      "type": "VEC3",
+      "count": 360,
+      "componentType": 5126
+    },
+    {
+      "bufferView": 13,
+      "type": "SCALAR",
+      "count": 540,
+      "componentType": 5123
+    }
+  ],
+  "bufferViews": [
+    {
+      "buffer": 0,
+      "byteLength": 194232,
+      "byteOffset": 0
+    },
+    {
+      "buffer": 0,
+      "byteLength": 194232,
+      "byteOffset": 194232
+    },
+    {
+      "buffer": 0,
+      "byteLength": 129488,
+      "byteOffset": 388464
+    },
+    {
+      "buffer": 0,
+      "byteLength": 129488,
+      "byteOffset": 517952
+    },
+    {
+      "buffer": 0,
+      "byteLength": 119664,
+      "byteOffset": 647440
+    },
+    {
+      "buffer": 0,
+      "byteLength": 67680,
+      "byteOffset": 767104
+    },
+    {
+      "buffer": 0,
+      "byteLength": 67680,
+      "byteOffset": 834784
+    },
+    {
+      "buffer": 0,
+      "byteLength": 16920,
+      "byteOffset": 902464
+    },
+    {
+      "buffer": 0,
+      "byteLength": 2592,
+      "byteOffset": 919384
+    },
+    {
+      "buffer": 0,
+      "byteLength": 2592,
+      "byteOffset": 921976
+    },
+    {
+      "buffer": 0,
+      "byteLength": 648,
+      "byteOffset": 924568
+    },
+    {
+      "buffer": 0,
+      "byteLength": 4320,
+      "byteOffset": 925216
+    },
+    {
+      "buffer": 0,
+      "byteLength": 4320,
+      "byteOffset": 929536
+    },
+    {
+      "buffer": 0,
+      "byteLength": 1080,
+      "byteOffset": 933856
+    }
+  ],
+  "buffers": [
+    {
+      "uri": "sperre.bin",
+      "byteLength": 934936
+    }
+  ]
+}

@@ -1,0 +1,26 @@
+import assert from 'node:assert/strict';
+import {mousePitch,turnCamera} from './js/look.js';
+
+const settings={mouse:100,turn:100,reverse:false};
+const player={x:0,z:0};
+const turn=(keys,target,yaw=0,zoom=1)=>turnCamera(new Set(keys),.05,settings,zoom,yaw,0,player,target);
+const close=(a,b)=>assert(Math.abs(a-b)<1e-8);
+close(mousePitch(0,100,settings,1),-.2);
+close(mousePitch(0,100,{...settings,reverse:true},2),.1);
+assert.equal(mousePitch(0,-5000,settings,1),1.48);
+close(turn(['ArrowLeft']).yaw,.11);
+close(turn(['ArrowRight'],null,0,5).yaw,-.022);
+close(turn(['KeyI']).pitch,.11);
+close(turn(['KeyK']).pitch,-.11);
+const corner={x:2,z:0,left:5};
+const aim=turn(['KeyQ'],corner,4*Math.PI);
+assert(aim.wait);
+close(aim.yaw,4*Math.PI-.165);
+const aligned=turn(['KeyQ'],corner,-1.54);
+close(aligned.yaw,-Math.PI/2);
+assert(!aligned.wait);
+assert(turn(['KeyQ'],{x:0,z:-.2,left:.2}).wait);
+assert(!turn(['KeyQ'],{x:2,z:0}).wait);
+assert(!turn(['KeyQ'],null).wait);
+assert(turn(['KeyQ','ArrowLeft'],corner).yaw>0);
+console.log('Keyboard look, zoom and course assist OK');
