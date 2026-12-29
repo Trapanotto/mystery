@@ -1,3 +1,4 @@
+import {touchControls,touchGuide} from './touch.js';
 import {configureAssets,firstFrame,resolveArrival} from './mobileAssets.js';
 import {facingTownSign} from './enamel.js';
 import {placeMoon} from './cloudDeck.js';
@@ -73,12 +74,12 @@ const modest=modestDevice(navigator,matchMedia('(pointer: coarse)').matches);
 let adaptive=autoScale(),config;
 let quality=readProfile(),pendingResize=false;
 function resize(){
-  const w=Math.max(1,innerWidth),h=Math.max(1,innerHeight);
+  const w=Math.max(1,document.documentElement.clientWidth),h=Math.max(1,innerHeight);
   camera.aspect=w/h;camera.updateProjectionMatrix();
   config=settings(quality,w,h,devicePixelRatio,adaptive.scale,modest,config?.lean);
   renderer.setDrawingBufferSize(w,h,config.ratio);
-  renderer.domElement.style.width=w+'px';
-  renderer.domElement.style.height=h+'px';
+  renderer.domElement.style.width='100%';
+  renderer.domElement.style.height='100%';
   if(post){
     resizeShadow(moon,config.shadowSize);
     resizeShadow(torch,config.shadowSize/2);
@@ -189,7 +190,7 @@ const radio=get('receiver'),receiverUI=receiver(radio,log,audio,bus.line);
 let heardDispatch=false;
 function openRadio(){
   wasLocked=!!document.pointerLockElement;
-  keys.clear();photo=false;started=true;
+  touch.reset();keys.clear();photo=false;started=true;
   heardDispatch=bus.line.recorded;
   radio.showModal();
   if(wasLocked)document.exitPointerLock();
@@ -273,7 +274,7 @@ function updateBearing(){
         }
       }
     }
-    const direction=route&&!guide?(reroute?'Fußweg wird angepasst …':'M · Fußweg neu berechnen'):
+    const direction=route&&!guide?(reroute?'Fußweg wird angepasst …':touch.enabled?'Karte · Fußweg neu berechnen':'M · Fußweg neu berechnen'):
       heading(player,yaw,waypoint,guide)+(guide?.stairs?' · '+guide.stairs:'')+(route?'':' · Luftlinie')+(keys.has('KeyQ')?' · Kurs halten':'');
     if(bearing.textContent!==direction)bearing.textContent=direction;
   }
@@ -288,7 +289,7 @@ get('returnMap').onclick=closeMap;
 const blocked=()=>dispatchDialog.open||radio.open||pause.open||journal.open||!map.hidden||document.hidden;
 function freeze(){
   saveLocation();
-  keys.clear();photo=false;exposeFrame=false;
+  touch.reset();keys.clear();photo=false;exposeFrame=false;
   audio.pause();
 }
 function thaw(){
@@ -404,7 +405,7 @@ function openJournal(event){
   get('flightTask').hidden=!world.clues[3].found&&!log.trail;
   get('flightTask').textContent=log.trail?
     'Nadir · '+traceNotes[log.trail]:
-    'Optional · Fotografiere den Flugkörper mit P, während der Lichtstrahl aktiv ist. Halte die Sicht frei. Das Tonband in der Kirche startet den Überflug erneut.';
+    'Optional · Fotografiere den Flugkörper bei aktivem Lichtstrahl. Halte die Sicht frei. Das Tonband in der Kirche startet den Überflug erneut.';
   get('glassNote').hidden=!log.lit;
   get('glassNote').textContent=album.glass?glassNote(log.order):glassHint;
   if(log.lit)receipt.append(' '+get('glassNote').textContent);
@@ -446,13 +447,30 @@ function lockMouse(){
   if(!renderer.domElement.requestPointerLock)return fallback();
   try{renderer.domElement.requestPointerLock()?.catch(fallback)}catch{fallback()}
 }
-renderer.domElement.onclick=()=>{
+const touch=touchControls(renderer.domElement,{
+  ready:()=>loaded&&!blocked(),begin:startPlaying,
+  press:code=>command({code,preventDefault(){}}),
+  release:code=>keys.delete(code),
+  look(dx,dy){
+    const scale=2.8/lookZoom();
+    yaw-=dx*.002*lookSettings.mouse/100*scale;
+    pitch=mousePitch(pitch,dy*scale,lookSettings,1);
+  }
+});
+for(const [id,step] of [['tuneDown',-1],['tuneUp',1]]){
+  get(id).onclick=()=>{
+    get('frequency').stepUp(step);
+    receiverUI.tune();
+  };
+}
+renderer.domElement.onclick=e=>{
+  if(touch.enabled||e.pointerType==='touch')return;
   if(!loaded||blocked())return;
   startPlaying();
   if(!document.pointerLockElement)lockMouse();
 };
 addEventListener('mousemove',e=>{
-  if(blocked()||(!document.pointerLockElement&&!e.buttons))return;
+  if(blocked()||(!document.pointerLockElement&&(touch.enabled||!e.buttons)))return;
   const zoom=lookZoom();
   yaw-=e.movementX*.002*lookSettings.mouse/100/zoom;
   pitch=mousePitch(pitch,e.movementY,lookSettings,zoom);
@@ -471,7 +489,8 @@ document.addEventListener('pointerlockchange',()=>{
   get('startHint').hidden=!!document.pointerLockElement;
 });
 addEventListener('keyup',e=>keys.delete(e.code));
-addEventListener('keydown',e=>{
+addEventListener('keydown',command);
+function command(e){
   if(e.repeat||!loaded||e.ctrlKey||e.metaKey||e.altKey)return;
   if(dispatchDialog.open)return;
   if(e.code==='F3'){e.preventDefault();meter.toggle();return}
@@ -569,7 +588,7 @@ addEventListener('keydown',e=>{
   }
   if(e.code==='Home'){e.preventDefault();pitch=0;return}
   if(e.code.startsWith('Arrow'))e.preventDefault();
-  if(e.code==='KeyQ'&&!waypoint)toast('Wähle mit G das Einsatzziel oder setze auf M eine Marke.');
+  if(e.code==='KeyQ'&&!waypoint)toast(touch.enabled?'Tippe oben auf das Zielkreuz oder setze eine Marke auf der Karte.':'Wähle mit G das Einsatzziel oder setze auf M eine Marke.');
   keys.add(e.code);
   if(e.code==='KeyF')torch.visible=!torch.visible;
   if(e.code==='KeyP')photo=true;
@@ -632,7 +651,7 @@ addEventListener('keydown',e=>{
       toast(nearest.message+'  ·  Draußen über dem See flackert ein Licht.');
     }else toast(message);
   }
-});
+}
 const progress=checkpoint(world);
 const restored=progress.read(mapPoints());
 let feet=world.floor(player.x,player.z),locationSaved=false;
@@ -673,15 +692,15 @@ function frame(now){
   const dt=T.MathUtils.clamp((now-last)/1000,0,.06);last=now;t+=dt;
   if(toastEnd&&t>=toastEnd){get('toast').textContent='';toastEnd=0}
   const down=code=>Number(keys.has(code));
-  let forward=down('KeyW');
+  let forward=down('KeyW')-touch.z;
   if(keys.size){
     const aim=turnCamera(keys,dt,lookSettings,lookZoom(),yaw,pitch,player,waypoint&&route?guide:waypoint);
     yaw=aim.yaw;pitch=aim.pitch;
     if(aim.wait||waypoint&&route&&!guide&&keys.has('KeyQ'))forward=0;
   }
-  const sprint=down('ShiftLeft')||down('ShiftRight');
-  const v=new T.Vector3(down('KeyD')-down('KeyA'),0,down('KeyS')-forward)
-    .normalize().applyAxisAngle(new T.Vector3(0,1,0),yaw).multiplyScalar(dt*(sprint?6:3));
+  const sprint=touch.sprint||down('ShiftLeft')||down('ShiftRight');
+  const v=new T.Vector3(down('KeyD')-down('KeyA')+touch.x,0,down('KeyS')-forward)
+    .clampLength(0,1).applyAxisAngle(new T.Vector3(0,1,0),yaw).multiplyScalar(dt*(sprint?6:3));
   walk(player.x+v.x,player.z);
   walk(player.x,player.z+v.z);
   const {x,z}=player;
@@ -735,9 +754,10 @@ function frame(now){
   if(floodFrame?.success){
     log.witnessFlood();audio.rewindBell(0);toast(floodFinding);pages.select(1,false);
   }
-  const help=guidebook.hint({started,radio:world.clues[0].found,near:nearest===world.clues[0],
+  let help=guidebook.hint({started,radio:world.clues[0].found,near:nearest===world.clues[0],
     station:!!room&&z>0,route:waypoint?.id==='main0'&&!!route,
     detour:bus.line.ticket&&!bus.line.recorded||room?.id!==undefined||tracking||!!floodFrame||!!nearest&&nearest!==world.clues[0]||!!waypoint&&waypoint.id!=='main0'});
+  if(touch.enabled)help=touchGuide(help);
   if(tip.textContent!==help){tip.textContent=help;tip.hidden=!help}
   if(tape.active)prompt=tape.prompt();
   if(filmView?.hint)prompt=filmView.hint;
@@ -763,6 +783,8 @@ function frame(now){
   get('prompt').classList.toggle('atPassenger',!!passengerPrompt);
   get('prompt').classList.toggle('atNotice',notice!==undefined);
   get('prompt').classList.toggle('atWindow',!!windowPrompt);
+  const touchPrompt=prompt;
+  if(touch.enabled)prompt=prompt.replace('[E]','Aktion ·').replace('[P]','Foto ·').replace('[F]','Licht ·');
   if(get('prompt').textContent!==prompt)get('prompt').textContent=prompt;
   if(Math.floor(t)!==Math.floor(t-dt)||!get('time').textContent)
     get('time').textContent=new Date((85620+t)*1000).toISOString().slice(11,19);
@@ -779,6 +801,7 @@ function frame(now){
     objective();
   }
   const scan=world.signal.power.value>.5&&!inside;
+  touch.update(touchPrompt,torch.visible,tape.active,scan);
   const direction=scan?frameTarget(camera,world.signal.position.value):'';
   const finder=get('finder');
   const rear=bus.focus(camera,lens.active&&!inside&&!scan);
@@ -786,7 +809,8 @@ function frame(now){
   finder.classList.toggle('atGlass',!!rear);
   finder.hidden=!guideShot&&(!scan||!!album.sighting);
   if(!finder.hidden){
-    const cue=guideShot?.text||direction||'[P] Flugkörper fotografieren';
+    let cue=guideShot?.text||direction||'[P] Flugkörper fotografieren';
+    if(touch.enabled)cue=cue.replace('[P]','Foto ·');
     if(finder.textContent!==cue)finder.textContent=cue;
   }
   post.setExtraGlitch(Math.max(interference,world.clues[0].found ? .24-Math.hypot(x+7,z+75)*.022 : 0));

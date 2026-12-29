@@ -30,6 +30,7 @@
     <input id="frequency" type="range" min="4200" max="4600" value="4380" aria-label="Frequenz in Kilohertz" autofocus>
     <label>Signal <meter min="0" max="1" value="0"></meter> <span id="strength"></span></label>
   </div>
+  <div class="touchTune"><button id="tuneDown">− 1 kHz</button><button id="tuneUp">+ 1 kHz</button></div>
   <blockquote aria-live="polite"></blockquote>
   <div class="actions"><button id="capture">Aufzeichnen · E</button><button id="radioOff">Zurück · R</button></div>
 </dialog>
@@ -41,6 +42,7 @@
   <details id="manual">
     <summary>Feldhandbuch · F1</summary>
     <label><input type="checkbox" id="tips"> Einstiegshilfe anzeigen</label>
+    <p class="touchHelp">Ziehe den linken Stick zum Gehen, bis an den Rand zum Sprinten. Wische im Bild für die Blickrichtung. Das Zielkreuz öffnet den Weg zum Einsatzziel. Halte beim Gehen den Kompass, um der Route zu folgen. Tippe auf die Kamera für Zoom, Messung und Foto. Die Blickempfindlichkeit stellst du unter „Blick und Bewegung“ ein.</p>
     <dl>
       <dt>← ↑ ↓ →</dt><dd>Mit den Pfeiltasten umsehen. Im Sucher mit I und K nach oben und unten schauen. Pos1 richtet den Blick waagerecht aus.</dd>
       <dt>Q halten</dt><dd>Goldene Pfeile zeigen den Fußweg. Q dreht dich zur nächsten Kurve, mit W gehst du. Bei Umwegen wird die Route neu berechnet. Ohne berechneten Weg zeigt Q direkt zur Marke.</dd>
@@ -157,6 +159,31 @@
 <div id="toast" role="status"></div>
 <div id="prompt"></div>
 <output id="frameStats" aria-live="off" hidden></output>
+<nav id="touchPad" aria-label="Spielsteuerung" hidden>
+  <div class="touchBar">
+    <button data-code="KeyG" aria-label="Einsatzziel zeigen"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="7"/><path d="M12 2v5m0 10v5M2 12h5m10 0h5"/><circle cx="12" cy="12" r="1"/></svg></button>
+    <button data-code="KeyM" aria-label="Karte"><svg viewBox="0 0 24 24"><path d="m2 5 7-3 6 3 7-3v17l-7 3-6-3-7 3zM9 2v17m6-14v17"/></svg></button>
+    <button data-code="KeyJ" aria-label="Protokoll"><svg viewBox="0 0 24 24"><path d="M5 3h15v18H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2Zm2 0v18m4-13h5m-5 4h5"/></svg></button>
+    <button data-code="Escape" aria-label="Pause"><svg viewBox="0 0 24 24"><path stroke-width="4" d="M8 5v14m8-14v14"/></svg></button>
+  </div>
+  <div id="walkPad" aria-label="Bewegen und sprinten"><span></span></div>
+  <div class="touchGear">
+    <button data-code="KeyQ" aria-label="Zum Ziel ausrichten, gedrückt halten"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="m16 6-2 8-7 4 3-8z"/></svg></button>
+    <button data-code="KeyC" aria-label="Kamerasucher umschalten"><svg viewBox="0 0 24 24"><path d="M2 7h5l2-3h6l2 3h5v13H2Z"/><circle cx="12" cy="13" r="4"/></svg></button>
+    <button data-code="KeyF" aria-label="Taschenlampe"><svg viewBox="0 0 24 24"><path d="M5 5h14v3l-4 4v10H9V12L5 8Z M6 8h12M12 14v2M12 1v1M5 1l1 1m13-1-1 1"/></svg></button>
+    <button data-code="KeyE" class="touchPrimary">Aktion</button>
+    <button data-code="KeyP" class="touchPrimary" aria-label="Foto aufnehmen">Foto</button>
+  </div>
+  <div class="touchContext">
+    <div id="touchArrows" hidden><button data-code="ArrowLeft">←</button><button data-code="ArrowRight">→</button></div>
+    <div id="touchDigits" hidden><button data-code="Digit1">1</button><button data-code="Digit2">2</button><button data-code="Digit3">3</button><button data-code="Digit4">4</button></div>
+    <button id="touchExtra" data-code="KeyR" hidden>R · Funk</button>
+  </div>
+  <div class="touchLens">
+    <button data-code="Minus" aria-label="Verkleinern">−</button><button data-code="Equal" aria-label="Vergrößern">+</button>
+    <button data-code="KeyX">Messen</button><button data-code="KeyH">HUD</button>
+  </div>
+</nav>
 <footer><span>RESERVOIR &nbsp; / &nbsp; <b id="count"></b></span><span id="keys"><span id="startHint">Klick oder Pfeiltasten · </span>WASD Gehen · E Aktion · F Licht · G Ziel · Q Ausrichten · M Karte · J Protokoll · C Sucher · P Foto · F1 Hilfe</span></footer>
 <div id="mapTools" hidden>
   <select aria-label="Wegpunkt wählen" id="destinations"></select>

@@ -179,3 +179,75 @@ body:has(dialog[open],#map:not([hidden])) #frameStats,body.clean #frameStats{vis
 #dispatch form p{font-size:14px}
 #receipt{padding:14px;background:#f5eed7;border-left:4px solid #985a31;font:15px/1.5 monospace}
 #finder.atGlass{top:20%}
+
+/* Touch controls stay outside the captured WebGL canvas. */
+#touchPad,.touchHelp,.touchTune{display:none}
+body>canvas:not([id]){touch-action:none}
+body.touch{overscroll-behavior:none;-webkit-user-select:none;-webkit-touch-callout:none}
+.touch :is(footer,.lensKeys){display:none}
+.touch .touchHelp{display:block;line-height:1.55}
+.touch .touchTune{display:flex;gap:12px;justify-content:center}
+.touch :is(dialog,#mapTools) button{min-height:44px;touch-action:manipulation}
+.touch #frequency{height:38px}
+.touch #mapTools:not([hidden]){width:min(96vw,620px);top:auto;bottom:max(5px,env(safe-area-inset-bottom))}
+.touch #map{top:calc(50% - 30px);touch-action:manipulation}
+.touch #touchPad:not([hidden]){display:block;position:fixed;inset:0;z-index:2;pointer-events:none;
+  --edge:max(14px,env(safe-area-inset-right));--base:max(17px,env(safe-area-inset-bottom));
+  --pad:clamp(104px,26vmin,134px);--size:clamp(44px,10vmin,52px)}
+.touch:has(dialog[open],#map:not([hidden]),#startup:not([hidden])) #touchPad{display:none}
+#touchPad button,#walkPad{touch-action:none;pointer-events:auto;-webkit-tap-highlight-color:transparent;
+  background:#0a1b21ac;color:#fff3da;border:1px solid #f5eace85;box-shadow:0 2px 9px #0003}
+#touchPad button{display:grid;place-items:center;min-width:var(--size);height:var(--size);font:600 13px system-ui,sans-serif;
+  border-radius:24px;padding:0 10px}
+#touchPad [hidden]{display:none!important}
+#touchPad button:is(:active,.held,[aria-pressed=true]),#touchPad .touchPrimary{background:#f5d79b;color:#1c292d;border-color:#ffe7b9}
+#touchPad .touchPrimary{height:56px;min-width:70px;border-radius:30px;font-size:15px}
+#touchPad svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linejoin:round;stroke-linecap:round}
+.touchBar,.touchGear,.touchContext,.touchLens,#touchDigits,#touchArrows{display:flex;align-items:center;gap:7px}
+.touchBar,.touchGear,.touchContext,.touchLens{position:absolute;right:var(--edge)}
+.touchBar{top:max(10px,env(safe-area-inset-top))}
+.touchGear{bottom:var(--base);max-width:226px;justify-content:flex-end}
+.touchContext,.touchLens{bottom:calc(var(--base) + 68px)}
+#walkPad{position:absolute;bottom:var(--base);left:max(20px,env(safe-area-inset-left));width:var(--pad);height:var(--pad);
+  border-radius:50%;display:grid;place-items:center;background:#09192250;box-shadow:inset 0 0 0 8px #fef2dd10}
+#walkPad:before{content:'⌃';position:absolute;top:4px;font:20px system-ui}
+#walkPad span{display:block;width:42%;aspect-ratio:1;border-radius:50%;background:#f6edda9c;border:1px solid #fff9;pointer-events:none}
+#walkPad.running span{background:#f5d79b}
+.touch:not(.shooting) #touchPad :is(.touchLens,[data-code=KeyP]),.shooting #touchPad :is(.touchContext,[data-code=KeyE]){display:none}
+.shooting #touchPad [data-code=KeyC]{border-color:#ffdf9e;color:#ffdf9e}
+.touch header{top:max(14px,env(safe-area-inset-top));right:215px;display:block;font-size:11px}
+.touch #time{display:block;margin-top:4px}
+.touch #guidance{top:65px;font-size:11px}
+.touch #objective{font-size:12px;max-width:95%}
+.touch #onboarding{font-size:11px;max-width:min(88vw,45ch);padding:5px 8px;margin-top:0}
+.touch #prompt,.touch #prompt:is(.atClock,.atWindow,.atNotice,.atPassenger){width:max-content;max-width:82vw;top:61%;font-size:12px;line-height:1.35}
+.touch #toast{top:71%;font-size:12px}
+.touch #lens .readings{top:72px}
+.touch #finder{white-space:normal;width:max-content;max-width:80vw;text-align:center}
+@media(max-width:430px){
+  .touchGear{display:grid;grid-template-columns:repeat(2,auto);justify-items:center;max-width:135px}
+  .touchContext,.touchLens{bottom:calc(var(--base) + 126px)}
+  .touch #prompt,.touch #prompt:is(.atClock,.atWindow,.atNotice,.atPassenger){top:56%}
+  .touch #toast{top:37%}
+  .touch #mapTools:not([hidden]){flex-wrap:wrap}
+  .touch #mapTools select{flex-basis:100%;height:38px}
+  .touch #map{width:min(95vw,calc((100dvh - 125px)/1.1));top:calc(50% - 54px)}
+  .touch header{letter-spacing:0;font-size:10px;right:204px}
+}
+@media(max-height:490px){
+  .touch #guidance{top:10px;left:3%;right:220px}
+  .touch header{display:none}
+  .touch #onboarding{max-width:44vw}
+  .touch #lens .readings{top:14px;left:3%;right:225px;font-size:10px}
+  .touch #prompt,.touch #prompt:is(.atClock,.atWindow,.atNotice,.atPassenger){top:63%;max-width:48vw}
+  .touch #toast{max-width:42vw;top:31%;font-size:11px}
+  .touch #journal h1{font-size:20px;margin:4px 0}
+  .touch #journal .actions{margin-top:5px}
+  .touch #journal small{display:none}
+}
+body>canvas:not([id]){position:fixed;inset:0;display:block}
+.touch:not(.shooting) #touchPad.tracking [data-code=KeyP]{display:grid}
+.touch #touchPad.tracking [data-code=KeyE]{display:none}
+.touch #receiver small{white-space:normal}
+.touch #mapTools select{font-size:16px}
+.touch #bearing{max-width:92%;line-height:1.35}
