@@ -18,11 +18,11 @@ import {sharedGlow,roadTextures} from './textures.js';
 import {ground,terrain,randomSource} from './terrain.js';
 import {layout} from './layout.js';
 
-export function buildWorld(scene){
+export function buildWorld(scene,renderer){
   environment(scene);
   // Start the same cached maps before layout and terrain generation.
   // Only placement of the distant trees depends on the ridge geometry.
-  if(compact)prepareStartTextures(T.DefaultLoadingManager);
+  if(compact)prepareStartTextures(T.DefaultLoadingManager,renderer);
   if(compact)for(const name of ['worn_asphalt','dry_mud_field_001','brown_mud_rocks_01'])surface(name);
   const data=layout(),rand=randomSource();
   const {stone,stain}=roadTextures(rand,compact?T.DefaultLoadingManager:null);
@@ -82,7 +82,7 @@ export function buildWorld(scene){
 
   const illuminate=roomLight(scene,signal.deck);
   const updateNotes=doorNotices(scene,illuminate);
-  const updateBuildings=buildings({loader,scene,amber,red,tube,illuminate,signal});
+  const updateBuildings=buildings({loader,scene,addresses:data.houses,amber,red,tube,illuminate,signal});
   let streamFurniture=false;
   outsideStartView(()=>{streamFurniture=true});
   const models=collection(scene,data,illuminate,()=>{

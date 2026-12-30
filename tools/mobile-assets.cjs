@@ -85,7 +85,8 @@ async function pack(file,source,name,streams=new Map(),imageSize=384){
   const bytes=Buffer.concat([start,json,space,bin,...chunks]);
   save(name+'.pack',gzipSync(bytes,{level:9}));
 }
-function split(file,werk){
+async function split(file,part){
+  const {includeAddress}=await import('../js/villageParts.js');
   const nodes=new Set(),meshes=new Set(),accessors=new Set(),views=new Set();
   function visit(i){
     nodes.add(i);const n=file.nodes[i];
@@ -93,7 +94,7 @@ function split(file,werk){
     n.children?.forEach(visit);
   }
   const scene=file.scenes[0];
-  scene.nodes=scene.nodes.filter(i=>(file.nodes[i].name==='Werk')===werk);
+  scene.nodes=scene.nodes.filter(i=>includeAddress(part,file.nodes[i].name));
   scene.nodes.forEach(visit);
   for(const i of meshes)for(const p of file.meshes[i].primitives){
     accessors.add(p.indices);
@@ -137,7 +138,7 @@ async function probe(){
 }
 async function architecture(name){
   const id=name==='sperre'?name:'altgrund',file=JSON.parse(load('architecture/'+id+'.gltf'));
-  if(id==='altgrund')split(file,name==='werk');
+  if(id==='altgrund')await split(file,name);
   const source=load('architecture/'+id+'.bin');
   await pack(file,source,name,meshStreams(file,source,name));
 }
@@ -185,8 +186,24 @@ async function startAtlas(){
   save('start-tiles.jpg',await sharp({create:canvas}).composite(layers)
     .jpeg({quality:82,chromaSubsampling:'4:4:4',mozjpeg:true}).toBuffer());
 }
+// High-frequency colour detail for the last streaming pass. Leave
+// normal and roughness maps at the compact profile's resolution.
+async function detailTiles(){
+  const {startTiles}=await import('../js/startTiles.js');
+  for(const name of startTiles.filter(n=>n.endsWith('_diff_1k.jpg'))){
+    const size=/^(dry_mud|brown_mud|worn_asphalt)/.test(name)?1024:768;
+    save('detail-'+name,await jpeg(load('polyhaven/'+name),size,78));
+  }
+}
 async function build(){
+  if(process.argv.includes('--detail'))return detailTiles();
   if(process.argv.includes('--start'))return startAtlas();
+  const {streets}=await import('../js/villageParts.js');
+  const parts=['church',...streets.map((_,i)=>'street'+i)];
+  if(process.argv.includes('--stream')){
+    for(const name of parts)await architecture(name);
+    return;
+  }
   const {furniturePacks,polyhavenFurniture}=await import('../js/mobileAssets.js');
   if(process.argv.includes('--ground')){
     for(const name of fs.readdirSync(path.join(base,'polyhaven')))
@@ -208,7 +225,7 @@ async function build(){
     return;
   }
   if(process.argv.includes('--buildings')){
-    for(const name of ['werk','village'])await architecture(name);
+    for(const name of ['werk','village',...parts])await architecture(name);
     return;
   }
   for(const name of polyhavenFurniture)await polyhaven(name);
@@ -220,8 +237,9 @@ async function build(){
     }
   }
   await startAtlas();
+  await detailTiles();
   save('fir-horizon.png',await sharp(load('models/fir-horizon.png')).resize(512).png({palette:true}).toBuffer());
-  for(const name of ['werk','village','sperre'])await architecture(name);
+  for(const name of ['werk','village','sperre',...parts])await architecture(name);
   for(const name of ['fir_sapling','dead-pine-tree','tree_stump_01','rock_09','rock_07','rock_moss_set_01',
     'grass_medium_02','dry_branches_medium_01','mountainside','Nadir',...furniturePacks]){
     await model(name,furniturePacks.has(name));

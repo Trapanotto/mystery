@@ -1,5 +1,5 @@
 import * as T from '../vendor/three.js';
-import {afterStart} from './mobileAssets.js';
+import {afterStart,stream} from './mobileAssets.js';
 import {startTiles,tileSize,columns} from './startTiles.js';
 
 const owners=new WeakMap();
@@ -15,7 +15,13 @@ export function surfaceMap(url){
   return preview?.(url)??new T.TextureLoader().load(url);
 }
 
-export function prepareStartTextures(manager){
+export function detailAllowed(nav){
+  const link=nav?.connection;
+  return !link?.saveData&&!['slow-2g','2g'].includes(link?.effectiveType)&&
+    !(nav?.deviceMemory>0&&nav.deviceMemory<=2);
+}
+
+export function prepareStartTextures(manager,renderer){
   const path='assets/mobile/start-tiles.jpg';
   const atlas=new T.ImageLoader(new T.LoadingManager()).loadAsync(path).catch(()=>null);
   const upgrades=[];
@@ -53,21 +59,33 @@ export function prepareStartTextures(manager){
   afterStart(()=>{
     manager.removeHandler(pattern);
     preview=null;
-    // Two requests at a time. Let a frame through between replacements.
-    async function refine(){
-      while(upgrades.length){
-        const {url,texture}=upgrades.shift();
-        const copies=owners.get(texture.source);
-        try{
-          const image=await new T.ImageLoader(manager).loadAsync(url);
-          await new Promise(resolve=>requestAnimationFrame(resolve));
+    const detail=renderer&&detailAllowed(globalThis.navigator)
+      ?upgrades.filter(({url})=>url.endsWith('_diff_1k.jpg')):[];
+    async function replace({url,texture},fine){
+      const copies=owners.get(texture.source);
+      try{
+        const image=await stream('image',async()=>{
+          const path=fine?'assets/mobile/detail-'+url.split('/').pop():url;
+          const img=await new T.ImageLoader(manager).loadAsync(path);
+          if(img.decode)await img.decode();
+          return img;
+        },()=>fine?100:10);
+        await stream(null,()=>{
           for(const copy of copies)copy.dispose();
           texture.image=image;
           for(const copy of copies)copy.needsUpdate=true;
-        }catch(error){console.warn('Vorschautextur bleibt aktiv',url,error)}
-        finally{owners.delete(texture.source)}
-      }
+          // Upload while the game has yielded, before the next draw.
+          renderer?.initTexture(texture);
+        });
+      }catch(error){console.warn('Bisherige Textur bleibt aktiv',url,error)}
+      finally{if(fine||!detail.some(item=>item.texture===texture))owners.delete(texture.source)}
     }
-    refine();refine();
+    async function refine(){
+      while(upgrades.length)await replace(upgrades.shift(),false);
+    }
+    // First fill every preview, then improve one colour map at a time.
+    Promise.all([refine(),refine()]).then(async()=>{
+      for(const item of detail)await replace(item,true);
+    });
   });
 }

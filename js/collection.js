@@ -1,4 +1,4 @@
-import {compact,unpack,furniturePacks,polyhavenFurniture} from './mobileAssets.js';
+import {compact,stream,unpack,furniturePacks,polyhavenFurniture} from './mobileAssets.js';
 import {fittingBatches,prepareSlot,requestFurniture,streamSlot} from './furnitureStream.js';
 import {contactShadows} from './contacts.js';
 import {echoes} from './echoes.js';
@@ -102,35 +102,41 @@ export function collection(scene,data,light,dirty){
   }
   const cache=new Map();
   let active=0,changed=false;
-  async function fetchModel(asset){
+  async function fetchModel(asset,priority){
     const record={};
     cache.set(asset,record);active++;
     try{
       const original=polyhavenFurniture.has(asset);
       const url=original?'assets/polyhaven/'+asset+'/'+asset+'.gltf':'assets/models/'+asset+'.glb';
       const packed=compact&&(original||furniturePacks.has(asset));
-      const gltf=await (packed?unpack(loader,url,asset):loader.loadAsync(url));
-      const bounds=new T.Box3();
-      const root=consolidate(gltf.scene,bounds);
-      if(bounds.isEmpty())bounds.setFromObject(root);
-      const size=bounds.getSize(new T.Vector3()),centre=bounds.getCenter(new T.Vector3());
-      if(Math.min(size.x,size.y,size.z)<=0)throw Error('Empty bounds: '+asset);
-      const unit=new T.Group();
-      root.position.sub(new T.Vector3(centre.x,bounds.min.y,centre.z));
-      unit.add(root);unit.scale.set(1/size.x,1/size.y,1/size.z);
-      const template=new T.Group();template.add(unit);template.name=asset;
-      root.traverse(o=>{
-        if(!o.isMesh)return;
-        o.castShadow=o.receiveShadow=true;
-        if(original&&o.material.metalnessMap&&!o.material.aoMap)o.material.aoMap=o.material.metalnessMap;
-        if(asset==='metal_office_desk')o.material.color.setHex(0xb7afa2);
-        if(asset==='stone-altar')o.material.color.setHex(0x98816a);
-        light.attach(o);
-      });
-      record.template=template;
+      await stream('model',async()=>{
+        const gltf=await (packed?unpack(loader,url,asset):loader.loadAsync(url));
+        await stream(null,()=>install(asset,record,original,gltf));
+      },priority);
     }catch(error){
       record.failed=performance.now();console.warn('Modell konnte nicht geladen werden',asset,error);
     }finally{active--;nextCheck=0}
+  }
+
+  function install(asset,record,original,gltf){
+    const bounds=new T.Box3();
+    const root=consolidate(gltf.scene,bounds);
+    if(bounds.isEmpty())bounds.setFromObject(root);
+    const size=bounds.getSize(new T.Vector3()),centre=bounds.getCenter(new T.Vector3());
+    if(Math.min(size.x,size.y,size.z)<=0)throw Error('Empty bounds: '+asset);
+    const unit=new T.Group();
+    root.position.sub(new T.Vector3(centre.x,bounds.min.y,centre.z));
+    unit.add(root);unit.scale.set(1/size.x,1/size.y,1/size.z);
+    const template=new T.Group();template.add(unit);template.name=asset;
+    root.traverse(o=>{
+      if(!o.isMesh)return;
+      o.castShadow=o.receiveShadow=true;
+      if(original&&o.material.metalnessMap&&!o.material.aoMap)o.material.aoMap=o.material.metalnessMap;
+      if(asset==='metal_office_desk')o.material.color.setHex(0xb7afa2);
+      if(asset==='stone-altar')o.material.color.setHex(0x98816a);
+      light.attach(o);
+    });
+    record.template=template;
   }
 
   const queues=[[],[],[],[]];
@@ -160,7 +166,7 @@ export function collection(scene,data,light,dirty){
     }
     for(const queue of queues)for(const asset of queue){
       if(active>=3)break;
-      if(!cache.has(asset))fetchModel(asset);
+      if(!cache.has(asset))fetchModel(asset,()=>queue===queues[0]?4:queue===queues[1]?8:45);
     }
     for(const [asset,entry] of cache){
       if(entry.failed&&now-entry.failed>30000)cache.delete(asset);

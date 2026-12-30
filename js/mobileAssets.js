@@ -1,3 +1,4 @@
+import {enqueue} from './streamQueue.js';
 // Compact assets are selected once per page load. A live profile change
 // must not reload the world or discard any in-flight model requests.
 export let compact=false;
@@ -57,27 +58,35 @@ export function firstFrame(){
   },0));
 }
 
+// Start-critical work and the desktop profile bypass the background queue.
+export function stream(kind,task,priority){
+  return compact&&started?enqueue(kind,task,priority):task();
+}
+
 // The local server and static hosting need no special response headers.
 // Fall back to the regular asset if a pack is absent or fails to decode.
 export async function unpack(loader,url,name){
   try{
     const response=await fetch('assets/mobile/'+name+'.pack');
     if(!response.ok)throw Error('HTTP '+response.status);
-    const stream=response.body.pipeThrough(new DecompressionStream('gzip'));
-    const bytes=await new Response(stream).arrayBuffer();
-    return await loader.parseAsync(bytes,url.slice(0,url.lastIndexOf('/')+1));
+    const decoded=response.body.pipeThrough(new DecompressionStream('gzip'));
+    const bytes=await new Response(decoded).arrayBuffer();
+    return await stream(null,()=>loader.parseAsync(bytes,url.slice(0,url.lastIndexOf('/')+1)));
   }catch(error){
     console.warn('Lade Originalmodell',name,error);
     return loader.loadAsync(url);
   }
 }
 
-export function loadModel(loader,url,apply,name=url.split('/').pop().split('.')[0]){
+export function loadModel(loader,url,apply,name=url.split('/').pop().split('.')[0],priority=()=>35){
   if(!compact)return loader.load(url,apply);
   const manager=loader.manager;
   // Keep the loading screen until parsing and all nested textures finish.
   manager.itemStart(name);
-  unpack(loader,url,name).then(apply).catch(error=>{
+  return stream('model',async()=>{
+    const gltf=await unpack(loader,url,name);
+    await stream(null,()=>apply(gltf));
+  },priority).catch(error=>{
     console.error(error);
     manager.itemError(url);
   }).finally(()=>manager.itemEnd(name));
@@ -93,9 +102,11 @@ export function architectureTextures(trackClone){
     loadTexture(index){
       const def=parser.json.textures[index];
       const uri=parser.json.images[def.source]?.uri;
-      if(!uri?.startsWith('../polyhaven/')||def.sampler!==undefined||def.extensions)return null;
+      const shared=uri?.startsWith('../polyhaven/')||
+        (parser.options?.path==='assets/architecture/'&&uri?.endsWith('.jpg'));
+      if(!shared||def.sampler!==undefined||def.extensions)return null;
       if(!pending.has(uri)){
-        const request=parser.loadTexture(index);
+        const request=stream('image',()=>parser.loadTexture(index),()=>15);
         pending.set(uri,request);
         request.then(texture=>{if(!texture)pending.delete(uri)},()=>pending.delete(uri));
         return request;

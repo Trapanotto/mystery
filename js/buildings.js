@@ -1,3 +1,4 @@
+import {includeAddress,villageQueue} from './villageParts.js';
 import {placeStatic,compact,loadModel,afterStart} from './mobileAssets.js';
 import * as T from '../vendor/three.js';
 import {winchFinish,fittings} from './winch.js';
@@ -8,7 +9,7 @@ import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
 
 // The map and glTF use metres and share a world origin. Each address references
 // a shared roof mesh and has separate interior, street and distant geometry.
-export function buildings({loader=new GLTFLoader(),scene,amber,red,tube,illuminate,signal}){
+export function buildings({loader=new GLTFLoader(),scene,addresses,amber,red,tube,illuminate,signal}){
   const hardware=new T.Mesh(fittings(),new T.MeshStandardMaterial({vertexColors:true,metalness:.61,roughness:.44}));
   hardware.position.set(10.3,1,17.41);hardware.name='Seilwinde';hardware.receiveShadow=true;
   const glaze=rainGlass(signal,randomSource());
@@ -17,9 +18,9 @@ export function buildings({loader=new GLTFLoader(),scene,amber,red,tube,illumina
   function install({scene:model},part){
     // A fallback to the original combined scene must not duplicate buildings.
     if(part)for(const child of [...model.children]){
-      if((child.name==='Werk')!==(part==='werk'))model.remove(child);
+      if(!includeAddress(part,child.name))model.remove(child);
     }
-    model.name=part==='werk'?'Werk':'Altgrund';
+    model.name=part==='werk'?'Werk':part&&part!=='village'?part:'Altgrund';
     for(const address of model.children){
       if(!address.name.startsWith('Haus'))continue;
       const parts={position:address.position};
@@ -45,20 +46,26 @@ export function buildings({loader=new GLTFLoader(),scene,amber,red,tube,illumina
       illuminate.attach(obj);
       if(machine)winchFinish(mat,surface('worn_asphalt').roughnessMap);
     });
-    placeStatic(scene,model);
-    if(part!=='village')placeStatic(scene,hardware);
+    placeStatic(part&&part!=='village'&&part!=='werk'?district:scene,model);
+    if(!part||part==='werk')placeStatic(scene,hardware);
     scene.traverse(o=>{if(o.isDirectionalLight)o.shadow.needsUpdate=true});
   }
+  const district=new T.Group();
+  district.name='Altgrund';
   let pending=compact;
   if(compact)loadModel(loader,url,g=>install(g,'werk'),'werk');
   else loader.load(url,install);
   return player=>{
     if(pending){
       pending=false;
-      const village=()=>loadModel(loader,url,g=>install(g,'village'),'village');
-      // A checkpoint in the valley needs its own walls before play starts.
-      if(player.z>5)afterStart(village);
-      else village();
+      // At a valley checkpoint keep the complete collision surroundings
+      // ready on the first frame. On the road refine the closest roofs first.
+      if(player.z<=5)loadModel(loader,url,g=>install(g,'village'),'village');
+      else afterStart(()=>{
+        scene.add(district);
+        for(const {name,priority} of villageQueue(addresses,player))
+          loadModel(loader,url,g=>install(g,name),name,priority);
+      });
     }
     hardware.visible=player.distanceToSquared(hardware.position)<18**2;
     for(const house of houses){

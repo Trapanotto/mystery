@@ -125,7 +125,7 @@ function followShadows(x,z){
 }
 moon.shadow.autoUpdate=false;moon.shadow.needsUpdate=true;
 configureAssets(manager,config.lean);
-const world=buildWorld(scene),audio=createAudioSystem(config.lean);
+const world=buildWorld(scene,renderer),audio=createAudioSystem(config.lean);
 const visitor=encounter(scene,world.signal,audio,camera,aircraft(renderer,scene,camera,world.signal));
 const torch=new T.SpotLight(0xffefd5,48,29,.43,.68,1.55);
 torch.position.set(.22,-.18,0);torch.target.position.set(0,-1,-9);
