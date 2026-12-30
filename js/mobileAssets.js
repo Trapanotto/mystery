@@ -31,8 +31,8 @@ export function configureAssets(manager,enabled){
   if(compact)manager.setURLModifier(mobileURL);
 }
 
-// Only a new game has a known camera. When resuming a checkpoint
-// the player may already be looking straight at any of these assets.
+// The entrance road uses the same small starting set on a fresh visit
+// and when resuming nearby. Deeper checkpoints need the valley in place.
 export function outsideStartView(task){
   if(compact&&!started)arrival.push(task);
   else task();
@@ -40,7 +40,7 @@ export function outsideStartView(task){
 
 export function resolveArrival(restored){
   for(const task of arrival.splice(0)){
-    if(restored)task();
+    if(restored&&!(restored.z>=21))task();
     else afterStart(task);
   }
 }
@@ -86,7 +86,7 @@ export function loadModel(loader,url,apply,name=url.split('/').pop().split('.')[
 // The plant, village and dam live together for the lifetime of one world.
 // Reuse the decoded source even if two parsers request it concurrently.
 // Keep local texture transforms, channels and parser associations separate.
-export function architectureTextures(){
+export function architectureTextures(trackClone){
   const pending=new Map();
   return parser=>({
     name:'ReservoirArchitectureTextures',
@@ -103,6 +103,7 @@ export function architectureTextures(){
       return pending.get(uri).then(source=>{
         if(!source)return null;
         const texture=source.clone();
+        trackClone?.(source,texture);
         parser.associations.set(texture,{textures:index});
         return texture;
       });

@@ -5,7 +5,10 @@ export const profiles={
   detail:{pixels:3200000,density:2,bloom:.85,description:'Feste hohe Auflösung und volle Kontaktschatten. Benötigt mehr Grafikleistung.'}
 };
 
-export function readProfile(){
+export function readProfile(search=globalThis.location?.search){
+  // A shared quick-start link overrides a saved detail profile for this
+  // visit only. The normal URL still honours the player's preference.
+  if(new URLSearchParams(search).get('start')==='quick')return 'speed';
   try{
     const name=localStorage.getItem(key);
     if(Object.hasOwn(profiles,name))return name;
@@ -18,7 +21,10 @@ export function saveProfile(name){
 
 // Treat device hints as a starting budget only. Explicit Details wins.
 export function modestDevice(nav,coarse){
-  return coarse || (nav.deviceMemory>0&&nav.deviceMemory<=4) ||
+  // Eight logical threads are common on Linux laptops with integrated
+  // graphics. A browser may hide the GPU model and installed memory.
+  const linux=/Linux/.test(nav.platform||nav.userAgent||'');
+  return coarse || (linux&&nav.hardwareConcurrency>0&&nav.hardwareConcurrency<=8) || (nav.deviceMemory>0&&nav.deviceMemory<=4) ||
     (nav.hardwareConcurrency>0&&nav.hardwareConcurrency<=4);
 }
 

@@ -10,7 +10,7 @@ import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
 
 // A single template per species. Restrict the active instance range before
 // submitting the draw, including the normal/depth and shadow passes.
-export function scenery(scene,pieces,signal,sites,atlas){
+export function scenery(scene,pieces,signal,sites){
   let trees,updateCliff;
   const loader=new GLTFLoader(),batches=[],wind=windField();
   const camera=scene.children.find(o=>o.isPerspectiveCamera);
@@ -61,7 +61,7 @@ export function scenery(scene,pieces,signal,sites,atlas){
         if(mountain){
           items.forEach(({matrix},i)=>batch.setMatrixAt(i,matrix));
           sites.push(...ledges(geo,items.map(item=>item.matrix),randomSource(),ground));
-          trees=forest(scene,signal,sites,atlas);
+          trees=forest(scene,signal,sites);
           batch.count=items.length;
           scene.add(batch);
           return;
@@ -75,11 +75,10 @@ export function scenery(scene,pieces,signal,sites,atlas){
         if(o.isDirectionalLight)o.shadow.needsUpdate=true;
       }
     });
-    if(!compact||asset==='mountainside')load();
+    if(!compact)load();
+    else if(asset==='mountainside')outsideStartView(load);
     else{
-      const queue=()=>pending.push({group,range,load});
-      if(['fir_sapling','rock_09','grass_medium_02'].includes(asset))queue();
-      else outsideStartView(queue);
+      outsideStartView(()=>pending.push({group,range,load}));
     }
   }
   let lastX=Infinity,lastZ=Infinity,lastCount=-1;

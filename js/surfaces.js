@@ -1,3 +1,4 @@
+import {surfaceMap} from './startTextures.js';
 import * as T from '../vendor/three.js';
 
 const base='assets/polyhaven/';
@@ -16,7 +17,7 @@ export function surface(name,repeatX=1,repeatY=1){
 }
 
 export function surfaceTexture(name,kind,repeatX=1,repeatY=1){
-  const tex=new T.TextureLoader().load(base+name+'_'+kind+'_1k.jpg');
+  const tex=surfaceMap(base+name+'_'+kind+'_1k.jpg');
   tex.wrapS=tex.wrapT=T.RepeatWrapping;
   tex.repeat.set(repeatX,repeatY);tex.anisotropy=4;
   if(kind==='diff')tex.colorSpace=T.SRGBColorSpace;

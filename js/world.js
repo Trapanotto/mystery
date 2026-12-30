@@ -1,9 +1,10 @@
+import {prepareStartTextures,trackClone} from './startTextures.js';
 import {surface} from './surfaces.js';
 import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
 import {architectureTextures,compact,outsideStartView} from './mobileAssets.js';
 import {houseLamps} from './houseLamps.js';
 import {addSigns} from './enamel.js';
-import {forestAtlas,forestSites,undergrowth} from './forest.js';
+import {forestSites,undergrowth} from './forest.js';
 import {roadLight} from './roadLight.js';
 import {doorNotices} from './notices.js';
 import {guardrail} from './roadside.js';
@@ -21,7 +22,7 @@ export function buildWorld(scene){
   environment(scene);
   // Start the same cached maps before layout and terrain generation.
   // Only placement of the distant trees depends on the ridge geometry.
-  const atlas=compact?forestAtlas():undefined;
+  if(compact)prepareStartTextures(T.DefaultLoadingManager);
   if(compact)for(const name of ['worn_asphalt','dry_mud_field_001','brown_mud_rocks_01'])surface(name);
   const data=layout(),rand=randomSource();
   const {stone,stain}=roadTextures(rand,compact?T.DefaultLoadingManager:null);
@@ -51,7 +52,7 @@ export function buildWorld(scene){
   }
   addSigns(scene,randomSource(),compact?T.DefaultLoadingManager:null);
   const loader=new GLTFLoader();
-  if(compact)loader.register(architectureTextures());
+  if(compact)loader.register(architectureTextures(trackClone));
   outsideStartView(()=>dam(scene,red,glow,signal.deck,loader));
   box(-32,-1,-30,.38,11,.42,rail);
   for(let i=0;i<20;i++)box(-31.78,-5.5+i*.5,-30,.1,.14,.44,i%2?rust:iron);
@@ -64,7 +65,7 @@ export function buildWorld(scene){
   box(-3.96,1.13,19,.078,2.32,.078,rust,-.16);
   glow(-7,5,-71.64,9);
   box(11,-5,-45,.12,2.6,.12,rust);
-  const updateScenery=scenery(scene,data.shore,signal,sites,atlas);
+  const updateScenery=scenery(scene,data.shore,signal,sites);
   const cube=new T.BoxGeometry();
   for(const [mat,list] of batches){
     const batch=new T.InstancedMesh(cube,mat,list.length);

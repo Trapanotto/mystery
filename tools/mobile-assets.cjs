@@ -174,11 +174,24 @@ async function surfaceImage(folder,name){
   const size=ground?(road?512:384):name==='alps.jpg'?1280:road?640:448;
   save(name,await jpeg(load(path.join(folder,name)),size,ground?76:80));
 }
+async function startAtlas(){
+  const {startTiles,tileSize,columns}=await import('../js/startTiles.js');
+  const layers=[];
+  for(const [i,name] of startTiles.entries()){
+    const input=await sharp(load('mobile/'+name)).resize(tileSize,tileSize).png().toBuffer();
+    layers.push({input,left:i%columns*tileSize,top:Math.floor(i/columns)*tileSize});
+  }
+  const canvas={width:tileSize*columns,height:tileSize*Math.ceil(layers.length/columns),channels:3,background:'black'};
+  save('start-tiles.jpg',await sharp({create:canvas}).composite(layers)
+    .jpeg({quality:82,chromaSubsampling:'4:4:4',mozjpeg:true}).toBuffer());
+}
 async function build(){
+  if(process.argv.includes('--start'))return startAtlas();
   const {furniturePacks,polyhavenFurniture}=await import('../js/mobileAssets.js');
   if(process.argv.includes('--ground')){
     for(const name of fs.readdirSync(path.join(base,'polyhaven')))
       if(groundMap.test(name))await surfaceImage('polyhaven',name);
+    await startAtlas();
     return;
   }
   if(process.argv.includes('--polyhaven')){
@@ -206,6 +219,7 @@ async function build(){
       await surfaceImage(folder,name);
     }
   }
+  await startAtlas();
   save('fir-horizon.png',await sharp(load('models/fir-horizon.png')).resize(512).png({palette:true}).toBuffer());
   for(const name of ['werk','village','sperre'])await architecture(name);
   for(const name of ['fir_sapling','dead-pine-tree','tree_stump_01','rock_09','rock_07','rock_moss_set_01',

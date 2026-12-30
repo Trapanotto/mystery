@@ -35,6 +35,9 @@ globalThis.localStorage={getItem:k=>storage.get(k),setItem:(k,v)=>storage.set(k,
 assert.equal(readProfile(),'auto');
 assert(saveProfile('speed'));
 assert.equal(readProfile(),'speed');
+assert(saveProfile('detail'));
+assert.equal(readProfile('?start=quick'),'speed');
+assert.equal(readProfile(''),'detail');
 storage.set('reservoir.quality.1','constructor');
 assert.equal(readProfile(),'auto');
 globalThis.localStorage={getItem(){throw Error()},setItem(){throw Error()}};
@@ -77,3 +80,10 @@ assert.equal(releases,1);
 assert.equal(light.shadow.map,null);
 assert(light.shadow.needsUpdate);
 assert.deepEqual(light.shadow.mapSize.toArray(),[1024,1024]);
+
+const laptop={platform:'Linux x86_64',hardwareConcurrency:8,deviceMemory:8};
+assert(modestDevice(laptop,false));
+assert(modestDevice({...laptop,deviceMemory:undefined},false));
+assert(!modestDevice({...laptop,hardwareConcurrency:12},false));
+assert(settings('auto',1920,1080,1,1,modestDevice(laptop,false)).lean);
+assert(!settings('detail',1920,1080,1,1,modestDevice(laptop,false)).lean);
