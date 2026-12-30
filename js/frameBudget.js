@@ -1,5 +1,11 @@
 import {UnsignedByteType} from '../vendor/three.js';
 
+// When the lens reads the scene directly the renderer never binds the
+// intermediate target. Switching from detail disposes its old HDR storage.
+export function directLens(config){
+  return !!(config.lean&&config.simpleLens&&!config.ao&&!config.bloom);
+}
+
 // The scene pass starts in the second target. Keep depth and multisampling
 // there only. GTAO can change the swap count, so restore roles every frame.
 export function configureBuffers(composer,ao,bloom,initial){
@@ -27,8 +33,7 @@ export function configureBuffers(composer,ao,bloom,initial){
         scene.dispose();
         scene.samples=config.samples;
       }
-      // With both detail passes off, only the tone-mapped sRGB output
-      // goes into this target. The scene and all lighting remain HDR.
+      // Keep a low-cost fallback for a separate display pass without effects.
       const type=config.lean&&!config.ao&&!config.bloom?UnsignedByteType:scene.texture.type;
       if(screen.texture.type!==type){
         screen.dispose();

@@ -6,9 +6,9 @@ fs.mkdirSync(out,{recursive:true});
 const load=name=>fs.readFileSync(path.join(base,name));
 const save=(name,data)=>fs.writeFileSync(path.join(out,name),data);
 const pad=(n)=>Buffer.alloc((4-n%4)%4);
-async function jpeg(data,size){
+async function jpeg(data,size,quality=80){
   const image=await sharp(data).resize(size,size,{fit:'inside',withoutEnlargement:true})
-    .jpeg({quality:80,chromaSubsampling:'4:4:4',mozjpeg:true}).toBuffer();
+    .jpeg({quality,chromaSubsampling:'4:4:4',mozjpeg:true}).toBuffer();
   return image.length<data.length?image:data;
 }
 // Keep positions and triangles exact. Encode unit normals on a four-byte
@@ -167,8 +167,20 @@ async function polyhaven(name){
   }
   await pack(file,source,name,streams,512);
 }
+// Keep colour maps and the original full-resolution profile unchanged.
+const groundMap=/^(worn_asphalt|brown_mud_rocks_01|dry_mud_field_001)_(arm|rough|nor_gl)_1k\.jpg$/;
+async function surfaceImage(folder,name){
+  const ground=groundMap.test(name),road=name.startsWith('worn_asphalt');
+  const size=ground?(road?512:384):name==='alps.jpg'?1280:road?640:448;
+  save(name,await jpeg(load(path.join(folder,name)),size,ground?76:80));
+}
 async function build(){
   const {furniturePacks,polyhavenFurniture}=await import('../js/mobileAssets.js');
+  if(process.argv.includes('--ground')){
+    for(const name of fs.readdirSync(path.join(base,'polyhaven')))
+      if(groundMap.test(name))await surfaceImage('polyhaven',name);
+    return;
+  }
   if(process.argv.includes('--polyhaven')){
     for(const name of polyhavenFurniture)await polyhaven(name);
     return;
@@ -191,8 +203,7 @@ async function build(){
   for(const folder of ['polyhaven','architecture','']){
     for(const name of fs.readdirSync(path.join(base,folder))){
       if(!name.endsWith('.jpg')||(!folder&&!['alps.jpg','interiors.jpg'].includes(name)))continue;
-      const size=name==='alps.jpg'?1280:name.includes('worn_asphalt')?640:448;
-      save(name,await jpeg(load(path.join(folder,name)),size));
+      await surfaceImage(folder,name);
     }
   }
   save('fir-horizon.png',await sharp(load('models/fir-horizon.png')).resize(512).png({palette:true}).toBuffer());

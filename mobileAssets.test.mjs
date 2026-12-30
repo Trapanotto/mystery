@@ -188,3 +188,16 @@ console.log('Model attribute bytes saved',saved);
   assert.ok(await fresh(b).loadTexture(0));
   assert.equal(loads,2);
 }
+
+// Keep all six tiling surface maps in the compact cold-start budget.
+let groundBytes=0;
+for(const name of ['worn_asphalt','dry_mud_field_001','brown_mud_rocks_01']){
+  for(const suffix of ['nor_gl',name==='worn_asphalt'?'arm':'rough']){
+    const path=mobileURL('assets/polyhaven/'+name+'_'+suffix+'_1k.jpg');
+    const data=readFileSync(path);
+    assert.equal(data.readUInt16BE(0),0xffd8);
+    assert.equal(data.readUInt16BE(data.length-2),0xffd9);
+    groundBytes+=data.length;
+  }
+}
+assert(groundBytes<460000);

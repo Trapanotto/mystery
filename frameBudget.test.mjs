@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import * as T from './vendor/three.js';
-import {configureBuffers,frameMeter,summarize,mirrorSize} from './js/frameBudget.js';
+import {configureBuffers,directLens,frameMeter,summarize,mirrorSize} from './js/frameBudget.js';
 import {settings} from './js/quality.js';
 
 function target(){return new T.WebGLRenderTarget(20,20,{samples:2,type:T.HalfFloatType})}
@@ -12,6 +12,11 @@ const composer={renderTarget1:target(),renderTarget2:target(),setSize(w,h){
 const ao={setSize:resize,gtaoRenderTarget:target(),pdRenderTarget:target(),normalRenderTarget:target()};
 const bloom={setSize:resize,renderTargetBright:target(),renderTargetsHorizontal:[target()],renderTargetsVertical:[target()]};
 const config=(mode,scale=1)=>settings(mode,1920,1080,1,scale);
+assert(directLens(config('speed')));
+assert(directLens(settings('auto',720,360,3,1,true)));
+assert(!directLens(config('detail')));
+for(const override of [{ao:true},{bloom:.5},{simpleLens:false}])
+  assert(!directLens({...config('speed'),...override}));
 const buffers=configureBuffers(composer,ao,bloom,config('auto'));
 for(const mode of ['auto','speed','detail','auto']){
   buffers.resize(1920,1080,config(mode));

@@ -1,4 +1,4 @@
-import {configureBuffers} from './frameBudget.js';
+import {configureBuffers,directLens} from './frameBudget.js';
 import * as THREE from 'three';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
@@ -9,6 +9,7 @@ const BodycamShader = {
   uniforms: {
     tDiffuse: { value: null },
     uSimpleLens: { value: false },
+    uSceneInput: { value: false },
     uTime: { value: 0 },
     uGlitch: { value: 0 },
     uDepthTint: { value: 0 },
@@ -26,6 +27,7 @@ const BodycamShader = {
   fragmentShader: /* glsl */ `
     uniform sampler2D tDiffuse;
     uniform bool uSimpleLens;
+    uniform bool uSceneInput;
     uniform float uTime;
     uniform float uGlitch;
     uniform float uDepthTint;
@@ -33,6 +35,17 @@ const BodycamShader = {
     uniform float uBarrel;
     uniform float uAspect;
     varying vec2 vUv;
+
+    // In the lean profile, sample the HDR scene directly. Grade the
+    // display colour just as in the separate OutputPass used with bloom.
+    vec3 lensSample(vec2 uv) {
+      vec4 pixel = texture2D(tDiffuse, uv);
+      if (!uSceneInput) return pixel.rgb;
+      #ifdef TONE_MAPPING
+        pixel.rgb = toneMapping(pixel.rgb);
+      #endif
+      return linearToOutputTexel(pixel).rgb;
+    }
 
     float rand(vec2 co) {
       return fract(sin(dot(co, vec2(12.9898, 78.233))) * 43758.5453);
@@ -95,21 +108,21 @@ const BodycamShader = {
 
       // Uniform branches allow live profile changes without recompiling.
       // Keep the signal interference visible even on the speed profile.
-      vec3 col = texture2D(tDiffuse, sampleUv).rgb;
+      vec3 col = lensSample(sampleUv);
       if (!uSimpleLens || uGlitch > 0.0) {
         vec2 centered = sampleUv - 0.5;
         float chroma = 0.0014 * dot(centered, centered) + uGlitch * 0.011;
-        col.r = texture2D(tDiffuse, clamp(sampleUv + vec2(chroma, 0.0), 0.0, 1.0)).r;
-        col.b = texture2D(tDiffuse, clamp(sampleUv - vec2(chroma, 0.0), 0.0, 1.0)).b;
+        col.r = lensSample(clamp(sampleUv + vec2(chroma, 0.0), 0.0, 1.0)).r;
+        col.b = lensSample(clamp(sampleUv - vec2(chroma, 0.0), 0.0, 1.0)).b;
       }
       col += drop.z;
 
       if (!uSimpleLens) {
         // Subtle horizontal anamorphic lens halation on bright emissive highlights
-        vec3 h1 = texture2D(tDiffuse, clamp(sampleUv + vec2(0.012, 0.0), 0.0, 1.0)).rgb
-                + texture2D(tDiffuse, clamp(sampleUv - vec2(0.012, 0.0), 0.0, 1.0)).rgb;
-        vec3 h2 = texture2D(tDiffuse, clamp(sampleUv + vec2(0.026, 0.0), 0.0, 1.0)).rgb
-                + texture2D(tDiffuse, clamp(sampleUv - vec2(0.026, 0.0), 0.0, 1.0)).rgb;
+        vec3 h1 = lensSample(clamp(sampleUv + vec2(0.012, 0.0), 0.0, 1.0))
+                + lensSample(clamp(sampleUv - vec2(0.012, 0.0), 0.0, 1.0));
+        vec3 h2 = lensSample(clamp(sampleUv + vec2(0.026, 0.0), 0.0, 1.0))
+                + lensSample(clamp(sampleUv - vec2(0.026, 0.0), 0.0, 1.0));
         vec3 brightStreak = max(h1 * 0.5 - 0.72, 0.0) * 0.16 + max(h2 * 0.5 - 0.76, 0.0) * 0.11;
         col += brightStreak * vec3(0.88, 0.94, 1.08);
       }
@@ -197,7 +210,7 @@ export function createPostProcessing(renderer, scene, camera, initial) {
     bodycamPass.uniforms.uFade.value = fade;
   }
 
-  // Mobile and speed profiles use only the scene, output and lens passes.
+  // Keep the output pass available for live switches back to full detail.
   // A later profile switch may happen while the detail modules are in flight.
   let ao=null,loading=false,current=initial,w=width,h=height;
   let buffers=configureBuffers(composer,null,null,initial);
@@ -225,6 +238,8 @@ export function createPostProcessing(renderer, scene, camera, initial) {
     w=nextWidth;h=nextHeight;current=config;
     buffers.resize(w,h,config);
     if(!ao&&!loading&&(config.ao||config.bloom))enableDetails(startup);
+    outputPass.enabled=!directLens(config);
+    bodycamPass.uniforms.uSceneInput.value=!outputPass.enabled;
     bodycamPass.uniforms.uSimpleLens.value=!!config.simpleLens;
     bodycamPass.uniforms.uAspect.value=w/Math.max(1,h);
   }
