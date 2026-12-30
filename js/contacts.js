@@ -22,32 +22,43 @@ export function contactMatrices(slot){
 }
 
 export function contactShadows(scene,slots){
-  const transforms=new Map(slots.map(slot=>[slot,contactMatrices(slot)]));
-  const size=128,data=new Uint8Array(size*size*4);
-  for(let i=0;i<size*size;i++){
-    const x=(i%size+.5)*2/size-1,y=(Math.floor(i/size)+.5)*2/size-1;
-    const radius=Math.pow(x**4+y**4,.25);
-    const falloff=1-T.MathUtils.smoothstep(radius,.22,1);
-    data[i*4+3]=Math.round(164*falloff);
+  const transforms=new Map();
+  // Three reads alphaMap from green. Mirror a single quadrant and keep
+  // the solid black tint on the material instead of storing RGBA.
+  const size=128,data=new Uint8Array(size*size*2);
+  for(let row=0;row<size/2;row++)for(let col=0;col<size/2;col++){
+    const x=(col+.5)*2/size-1,y=(row+.5)*2/size-1;
+    const radius=Math.sqrt(Math.sqrt(x*x*x*x+y*y*y*y));
+    const alpha=Math.round(164*(1-T.MathUtils.smoothstep(radius,.22,1)));
+    const top=row*size,bottom=(size-1-row)*size,right=size-1-col;
+    data[(top+col)*2+1]=data[(top+right)*2+1]=alpha;
+    data[(bottom+col)*2+1]=data[(bottom+right)*2+1]=alpha;
   }
-  const map=new T.DataTexture(data,size,size);
+  const map=new T.DataTexture(data,size,size,T.RGFormat);
   map.magFilter=T.LinearFilter;map.minFilter=T.LinearMipmapLinearFilter;
   map.generateMipmaps=true;map.needsUpdate=true;
-  const material=new T.MeshBasicMaterial({map,transparent:true,depthWrite:false,toneMapped:false});
+  const material=new T.MeshBasicMaterial({color:0,alphaMap:map,transparent:true,depthWrite:false,toneMapped:false});
   const mesh=new T.InstancedMesh(new T.PlaneGeometry().rotateX(-Math.PI/2),material,
     slots.reduce((n,s)=>n+s.items.length,0));
+  mesh.instanceMatrix.setUsage(T.DynamicDrawUsage);
   mesh.name='Kontaktschatten';mesh.visible=false;
   scene.add(mesh);
   return ()=>{
     let count=0;
     for(const slot of slots){
       if(!slot.group?.visible)continue;
+      if(!transforms.has(slot))transforms.set(slot,contactMatrices(slot));
       const matrices=transforms.get(slot);
       for(let i=0;i<matrices.length;i++){
         if(!slot.models||slot.models[i]?.visible)mesh.setMatrixAt(count++,matrices[i]);
       }
     }
     mesh.count=count;mesh.visible=count>0;
-    if(count){mesh.instanceMatrix.needsUpdate=true;mesh.computeBoundingSphere()}
+    if(count){
+      mesh.instanceMatrix.clearUpdateRanges();
+      mesh.instanceMatrix.addUpdateRange(0,count*16);
+      mesh.instanceMatrix.needsUpdate=true;
+      mesh.computeBoundingSphere();
+    }
   };
 }

@@ -1,0 +1,2 @@
+# Generated bundles include literal whitespace in GLSL shader sources.
+release/*.js linguist-generated=true -whitespace

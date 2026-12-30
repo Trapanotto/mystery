@@ -1,5 +1,5 @@
-import {compact,unpack} from './mobileAssets.js';
-import {prepareSlot,streamSlot} from './furnitureStream.js';
+import {compact,unpack,furniturePacks,polyhavenFurniture} from './mobileAssets.js';
+import {fittingBatches,prepareSlot,requestFurniture,streamSlot} from './furnitureStream.js';
 import {contactShadows} from './contacts.js';
 import {echoes} from './echoes.js';
 import {documentSheet} from './documents.js';
@@ -9,7 +9,6 @@ import {RGBELoader} from 'three/addons/loaders/RGBELoader.js';
 import {mergeGeometries} from 'three/addons/utils/BufferGeometryUtils.js';
 import {placements} from './furniture.js';
 
-const originals=new Set(['Sofa_01','ArmChair_01','Rockingchair_01','sofa_02','GothicBed_01']);
 export function environment(scene){
   new RGBELoader().load('assets/polyhaven/kloppenheim_06.hdr',map=>{
     map.mapping=T.EquirectangularReflectionMapping;
@@ -20,12 +19,42 @@ export function environment(scene){
 }
 
 // Static fittings with several handles and drawers share one material.
-// Bake their node transforms once, keeping multi-material models intact.
-function consolidate(root){
+// Keep the original fit box for models with multiple materials.
+function consolidate(root,fit){
   root.updateMatrixWorld(true);
   const meshes=[];
   root.traverse(o=>{if(o.isMesh)meshes.push(o)});
-  if(meshes.length<2||meshes.some(m=>m.material!==meshes[0].material||m.matrixWorld.determinant()<0))return root;
+  if(meshes.length<2)return root;
+  if(meshes.some(m=>m.material!==meshes[0].material)){
+    const batches=fittingBatches(meshes);
+    if(!batches)return root;
+    const group=new T.Group();
+    for(const parts of batches){
+      const first=parts[0],base=first.matrixWorld;
+      let geometry=first.geometry;
+      if(parts.length>1){
+        const inverse=base.clone().invert();
+        geometry=mergeGeometries(parts.map(m=>m.geometry));
+        if(!geometry)return root;
+        const position=geometry.attributes.position,offset=new T.Vector3();
+        let start=first.geometry.attributes.position.count;
+        for(let i=1;i<parts.length;i++){
+          const part=parts[i],end=start+part.geometry.attributes.position.count;
+          offset.setFromMatrixPosition(part.matrixWorld).applyMatrix4(inverse);
+          for(let j=start;j<end;j++)position.setXYZ(j,
+            position.getX(j)+offset.x,position.getY(j)+offset.y,position.getZ(j)+offset.z);
+          start=end;
+        }
+      }
+      const mesh=new T.Mesh(geometry,first.material);
+      mesh.matrixAutoUpdate=false;
+      mesh.matrix.copy(base);
+      group.add(mesh);
+    }
+    fit.setFromObject(root);
+    return group;
+  }
+  if(meshes.some(m=>m.matrixWorld.determinant()<0))return root;
   const merged=mergeGeometries(meshes.map(m=>m.geometry.clone().applyMatrix4(m.matrixWorld)));
   if(!merged)return root;
   return new T.Mesh(merged,meshes[0].material);
@@ -77,12 +106,13 @@ export function collection(scene,data,light,dirty){
     const record={};
     cache.set(asset,record);active++;
     try{
-      const original=originals.has(asset);
+      const original=polyhavenFurniture.has(asset);
       const url=original?'assets/polyhaven/'+asset+'/'+asset+'.gltf':'assets/models/'+asset+'.glb';
-      const packed=compact&&(asset==='metal_office_desk'||asset==='vintage_cabinet_01');
+      const packed=compact&&(original||furniturePacks.has(asset));
       const gltf=await (packed?unpack(loader,url,asset):loader.loadAsync(url));
-      const root=consolidate(gltf.scene);
-      const bounds=new T.Box3().setFromObject(root);
+      const bounds=new T.Box3();
+      const root=consolidate(gltf.scene,bounds);
+      if(bounds.isEmpty())bounds.setFromObject(root);
       const size=bounds.getSize(new T.Vector3()),centre=bounds.getCenter(new T.Vector3());
       if(Math.min(size.x,size.y,size.z)<=0)throw Error('Empty bounds: '+asset);
       const unit=new T.Group();
@@ -123,7 +153,7 @@ export function collection(scene,data,light,dirty){
         for(let i=0;i<slot.items.length;i++){
           const asset=slot.items[i].asset;
           wanted.add(asset);
-          if(!cache.has(asset))queues[(slot.distance<9?0:2)+(slot.supports[i]>=0?1:0)].push(asset);
+          if(!cache.has(asset)&&requestFurniture(slot,i,compact))queues[(slot.distance<9?0:2)+(slot.supports[i]>=0?1:0)].push(asset);
         }
       }
       if(streamSlot(slot,cache,scene,addPaper))changed=true;

@@ -1,7 +1,9 @@
-import {outsideStartView} from './mobileAssets.js';
+import {surface} from './surfaces.js';
+import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
+import {architectureTextures,compact,outsideStartView} from './mobileAssets.js';
 import {houseLamps} from './houseLamps.js';
 import {addSigns} from './enamel.js';
-import {forestSites,undergrowth} from './forest.js';
+import {forestAtlas,forestSites,undergrowth} from './forest.js';
 import {roadLight} from './roadLight.js';
 import {doorNotices} from './notices.js';
 import {guardrail} from './roadside.js';
@@ -11,37 +13,18 @@ import {collection,environment} from './collection.js';
 import {roomLight} from "./roomLight.js";
 import {buildings} from './buildings.js';
 import * as T from '../vendor/three.js';
-import {createGlowSpriteTexture} from './textures.js';
+import {sharedGlow,roadTextures} from './textures.js';
 import {ground,terrain,randomSource} from './terrain.js';
 import {layout} from './layout.js';
 
 export function buildWorld(scene){
   environment(scene);
+  // Start the same cached maps before layout and terrain generation.
+  // Only placement of the distant trees depends on the ridge geometry.
+  const atlas=compact?forestAtlas():undefined;
+  if(compact)for(const name of ['worn_asphalt','dry_mud_field_001','brown_mud_rocks_01'])surface(name);
   const data=layout(),rand=randomSource();
-  function paint(w,h,draw){
-    const canvas=document.createElement('canvas');canvas.width=w;canvas.height=h;
-    draw(canvas.getContext('2d'));
-    const tex=new T.CanvasTexture(canvas);tex.colorSpace=T.SRGBColorSpace;
-    tex.wrapS=tex.wrapT=T.RepeatWrapping;tex.anisotropy=8;return tex;
-  }
-  const stone=paint(512,512,c=>{
-    c.fillStyle='#acaaa2';c.fillRect(0,0,512,512);
-    for(let i=0;i<85000;i++){
-      c.fillStyle=rand()<.5?'#17151628':'#ffffff32';
-      const r=i<4000?rand()*9:1.6;c.fillRect(rand()*512,rand()*512,r,r);
-    }
-  });
-  const stain=paint(512,1024,c=>{
-    c.drawImage(stone.image,0,0,512,1024);
-    for(let i=0;i<1200;i++){
-      const x=rand()*512,y=rand()*1024;
-      c.fillStyle=rand()<.6?'#201a130c':'#e8edf214';c.fillRect(x,y-300,rand()**3*13,rand()*620);
-    }
-    for(let i=0;i<8;i++){c.fillStyle='#25252a49';c.fillRect(0,i*128,512,2)}
-    const g=c.createLinearGradient(0,0,0,1024);
-    g.addColorStop(0,'#11141599');g.addColorStop(.18,'#14141400');g.addColorStop(.74,'#34333022');g.addColorStop(1,'#101312ce');
-    c.fillStyle=g;c.fillRect(0,0,512,1024);
-  });
+  const {stone,stain}=roadTextures(rand,compact?T.DefaultLoadingManager:null);
   const signal={valleyFront:{value:new T.Vector2()},road:roadLight(),strike:{value:new T.Vector3()},flash:{value:0},position:{value:new T.Vector3()},power:{value:0},visibility:{value:0},
     reflection:{value:null},mirrorVP:{value:new T.Matrix4()},mirrorLevel:{value:0}};
   const sites=forestSites(randomSource(),ground);
@@ -58,7 +41,7 @@ export function buildWorld(scene){
     if(!batches.has(mat))batches.set(mat,[]);
     batches.get(mat).push(obj.matrix.clone());
   }
-  const halo=createGlowSpriteTexture();
+  const halo=sharedGlow();
   function glow(x,y,z,size,color=0xff9d43){
     const s=new T.Sprite(new T.SpriteMaterial({map:halo,color,transparent:true,blending:T.AdditiveBlending,depthWrite:false,opacity:.55}));
     s.position.set(x,y,z);s.scale.setScalar(size);scene.add(s);return s;
@@ -66,8 +49,10 @@ export function buildWorld(scene){
   function lamp(x,y,z,power){
     const l=new T.PointLight(0xffab57,power,14);l.position.set(x,y,z);scene.add(l);return l;
   }
-  addSigns(scene,randomSource());
-  outsideStartView(()=>dam(scene,red,glow,signal.deck));
+  addSigns(scene,randomSource(),compact?T.DefaultLoadingManager:null);
+  const loader=new GLTFLoader();
+  if(compact)loader.register(architectureTextures());
+  outsideStartView(()=>dam(scene,red,glow,signal.deck,loader));
   box(-32,-1,-30,.38,11,.42,rail);
   for(let i=0;i<20;i++)box(-31.78,-5.5+i*.5,-30,.1,.14,.44,i%2?rust:iron);
   // Gatehouse and open winch bay
@@ -79,7 +64,7 @@ export function buildWorld(scene){
   box(-3.96,1.13,19,.078,2.32,.078,rust,-.16);
   glow(-7,5,-71.64,9);
   box(11,-5,-45,.12,2.6,.12,rust);
-  const updateScenery=scenery(scene,data.shore,signal,sites);
+  const updateScenery=scenery(scene,data.shore,signal,sites,atlas);
   const cube=new T.BoxGeometry();
   for(const [mat,list] of batches){
     const batch=new T.InstancedMesh(cube,mat,list.length);
@@ -96,7 +81,7 @@ export function buildWorld(scene){
 
   const illuminate=roomLight(scene,signal.deck);
   const updateNotes=doorNotices(scene,illuminate);
-  const updateBuildings=buildings({scene,amber,red,tube,illuminate,signal});
+  const updateBuildings=buildings({loader,scene,amber,red,tube,illuminate,signal});
   let streamFurniture=false;
   outsideStartView(()=>{streamFurniture=true});
   const models=collection(scene,data,illuminate,()=>{

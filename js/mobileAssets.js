@@ -1,6 +1,20 @@
 // Compact assets are selected once per page load. A live profile change
 // must not reload the world or discard any in-flight model requests.
 export let compact=false;
+export const polyhavenFurniture=new Set(['Sofa_01','ArmChair_01','Rockingchair_01','sofa_02','GothicBed_01']);
+export const furniturePacks=new Set([
+  'metal_office_desk','vintage_cabinet_01','spinning_wheel_01','vintage_radio_transceiver',
+  'filmstrip_projector_8mm','vintage_grandfather_clock_01','electric_stove',
+  'WoodenChair_01','GothicCabinet_01','retro-typewriter',
+  'ClassicNightstand_01','brass_pot_01','round_wooden_table_01','tea_set_01',
+  'writing-desk-with-drawers','desk-lamp','wooden_bookshelf_worn','vintage_day_bed',
+  'antique_ceramic_vase_01','metal_tool_chest','metal_toolbox','painted_wooden_cabinet',
+  'vintage_microscope','wooden-storage-trunk','vintage_suitcase','GothicCommode_01',
+  'ceramic_vase_02','WoodenTable_02','mantel_clock_01','ClassicConsole_01',
+  'vintage-horn-gramophone','piano','piano-bench','SchoolDesk_01',
+  'WoodenTable_01','sewing','Shelf_01','stone-vessel-sink-bowl',
+  'wooden-baby-crib','wooden-workbench','desk-globe','painted_wooden_bench'
+]);
 const later=[],arrival=[];
 let started=false;
 
@@ -67,4 +81,42 @@ export function loadModel(loader,url,apply,name=url.split('/').pop().split('.')[
     console.error(error);
     manager.itemError(url);
   }).finally(()=>manager.itemEnd(name));
+}
+
+// The plant, village and dam live together for the lifetime of one world.
+// Reuse the decoded source even if two parsers request it concurrently.
+// Keep local texture transforms, channels and parser associations separate.
+export function architectureTextures(){
+  const pending=new Map();
+  return parser=>({
+    name:'ReservoirArchitectureTextures',
+    loadTexture(index){
+      const def=parser.json.textures[index];
+      const uri=parser.json.images[def.source]?.uri;
+      if(!uri?.startsWith('../polyhaven/')||def.sampler!==undefined||def.extensions)return null;
+      if(!pending.has(uri)){
+        const request=parser.loadTexture(index);
+        pending.set(uri,request);
+        request.then(texture=>{if(!texture)pending.delete(uri)},()=>pending.delete(uri));
+        return request;
+      }
+      return pending.get(uri).then(source=>{
+        if(!source)return null;
+        const texture=source.clone();
+        parser.associations.set(texture,{textures:index});
+        return texture;
+      });
+    }
+  });
+}
+
+// Use only after final placement under an immobile parent. These models
+// change visibility and material uniforms, never their world transforms.
+export function placeStatic(parent,model){
+  parent.add(model);
+  model.updateWorldMatrix(true,true);
+  model.traverse(node=>{
+    node.matrixAutoUpdate=false;
+    node.matrixWorldAutoUpdate=false;
+  });
 }

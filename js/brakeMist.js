@@ -1,5 +1,5 @@
 import * as T from '../vendor/three.js';
-import {createMistTexture} from './textures.js';
+import {sharedMist} from './textures.js';
 
 // A short pressure release, followed by a second one as the brakes disengage.
 export function brakeState(time){
@@ -10,7 +10,7 @@ export function brakeState(time){
 }
 
 export function brakeMist(group){
-  const count=36,plane=new T.PlaneGeometry(),map=createMistTexture();
+  const count=36,plane=new T.PlaneGeometry(),map=sharedMist();
   const material=new T.MeshBasicMaterial({map,transparent:true,depthWrite:false});
   // Preserve the renderer's fog, tone mapping and colour conversion.
   material.onBeforeCompile=shader=>{

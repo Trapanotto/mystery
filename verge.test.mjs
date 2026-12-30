@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import * as T from './vendor/three.js';
 import {layout} from './js/layout.js';
 import {roadX} from './js/terrain.js';
-import {refreshInstances,grassRange} from './js/verge.js';
+import {sceneryGeometry,instanceCapacity,itemMatrix,refreshInstances,grassRange,approachLoads,sceneryRange,sceneryItems} from './js/verge.js';
 
 const world=layout(),plants=world.shore.filter(p=>p.asset==='grass_medium_02');
 assert.ok(plants.length>800);
@@ -60,4 +60,71 @@ for(const entry of batches){
     assert(expected.every(item=>!lean||dist(item)<item.limit));
     assert(items.filter(item=>dist(item)<7).every(item=>expected.includes(item)));
   }
+}
+
+{
+  const requests=new Set();
+  const ground=world.shore.filter(p=>p.asset!=='mountainside');
+  const pending=[...new Set(ground.map(p=>p.asset))].map(asset=>({
+    group:ground.filter(p=>p.asset===asset),range:sceneryRange(asset),
+    load(){assert(!requests.has(asset));requests.add(asset)}
+  }));
+  approachLoads(pending,{x:-7,z:-88},0);
+  assert.equal(requests.size,2);
+  for(let z=-88;z<=30;z+=2){
+    const x=roadX(z);
+    approachLoads(pending,{x,z},14);
+    for(const p of ground){
+      if(Math.hypot(p.x-x,p.z-z)<=sceneryRange(p.asset))assert(requests.has(p.asset));
+    }
+  }
+  const edge=[{group:[{x:28,z:0}],range:14,load(){requests.add('edge')}}];
+  approachLoads(edge,{x:0,z:0},13);
+  assert(!requests.has('edge'));
+  approachLoads(edge,{x:0,z:0},14);
+  assert(requests.has('edge'));
+}
+
+for(const asset of new Set(world.shore.map(p=>p.asset))){
+  const group=world.shore.filter(p=>p.asset===asset);
+  const items=sceneryItems(group,asset);
+  if(asset!=='mountainside')assert(items.every(item=>item.matrix===null));
+  assert.equal(new Set(items.map(itemMatrix)).size,group.length);
+  for(const item of items)assert.equal(itemMatrix(item),item.matrix);
+  for(const {p,matrix,limit} of items){
+    assert.deepEqual(matrix.elements.slice(12,15),[p.x,p.y,p.z]);
+    const scale=new T.Vector3().setFromMatrixScale(matrix);
+    if(asset==='grass_medium_02')assert.equal(limit,grassRange(scale.y));
+    else assert(Math.abs(scale.x-p.size*(asset==='mountainside'?1.24:1))<1e-6);
+  }
+}
+
+// Check the upper bound with the widest draw radius, without frustum
+// rejection, on both sides of every possible change in strip membership.
+for(const [asset,parts] of [['grass_medium_02',5],['rock_07',1]]){
+  const all=world.shore.filter(p=>p.asset===asset),range=sceneryRange(asset);
+  for(let i=0;i<parts;i++){
+    const items=sceneryItems(all.filter((_,k)=>k%parts===i),asset);
+    const before=items.slice(),capacity=instanceCapacity(items,range);
+    assert(items.every(item=>(item.limit??range)<=range));
+    assert.deepEqual(items,before);
+    assert(capacity<items.length*.6);
+    for(const {p} of items){
+      const strip=items.filter(other=>other.p.z>=p.z&&other.p.z-p.z<=2*range);
+      assert(strip.length<=capacity);
+    }
+  }
+}
+
+// Imported primitives can share an accessor even with different indices.
+{
+  const first=new T.PlaneGeometry(),second=new T.PlaneGeometry(),unique=new T.PlaneGeometry();
+  second.setAttribute('position',first.attributes.position);
+  const [a,b,c]=sceneryGeometry([first,second,unique].map(geometry=>({geometry})));
+  assert.equal(c,unique);
+  const x=first.attributes.position.getX(0);
+  a.translate(5,0,0);
+  assert.equal(b.attributes.position.getX(0),x);
+  assert.equal(first.attributes.position.getX(0),x);
+  assert.equal(a.attributes.position.getX(0),x+5);
 }

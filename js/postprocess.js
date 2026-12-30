@@ -1,10 +1,7 @@
-import {configureOcclusion} from './occlusion.js';
 import {configureBuffers} from './frameBudget.js';
 import * as THREE from 'three';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
-import { GTAOPass } from 'three/addons/postprocessing/GTAOPass.js';
-import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 
@@ -169,45 +166,6 @@ export function createPostProcessing(renderer, scene, camera, initial) {
   const renderPass = new RenderPass(scene, camera);
   composer.addPass(renderPass);
 
-  const gtaoPass = new GTAOPass(scene, camera, width, height);
-  gtaoPass.output = GTAOPass.OUTPUT.Default;
-  gtaoPass.blendIntensity = 0.78;
-  gtaoPass.updateGtaoMaterial({
-    radius: 0.42,
-    distanceExponent: 1.8,
-    thickness: 1.0,
-    scale: 1.1,
-    samples: 8,
-    distanceFallOff: 1.0,
-    screenSpaceRadius: false,
-  });
-  gtaoPass.updatePdMaterial({
-    lumaPhi: 10,
-    depthPhi: 2,
-    normalPhi: 3,
-    radius: 4,
-    radiusExponent: 1,
-    rings: 2,
-    samples: 8,
-  });
-  composer.addPass(gtaoPass);
-
-  configureOcclusion(gtaoPass);
-
-  const bloomPass = new UnrealBloomPass(
-    new THREE.Vector2(width, height),
-    0.18,  // strength
-    0.65, // radius
-    0.74  // threshold
-  );
-  // Keep tiny specular peaks from flooding the blurred light buffer.
-  const filter=bloomPass.materialHighPassFilter;
-  filter.fragmentShader=filter.fragmentShader.replace('float v = luminance( texel.xyz );',`
-    float v = luminance(texel.xyz);
-    texel.rgb *= min(1.0, 4.0/max(v,.001));
-  `);
-  composer.addPass(bloomPass);
-
   const outputPass = new OutputPass();
   composer.addPass(outputPass);
 
@@ -239,13 +197,38 @@ export function createPostProcessing(renderer, scene, camera, initial) {
     bodycamPass.uniforms.uFade.value = fade;
   }
 
-  const buffers=configureBuffers(composer,gtaoPass,bloomPass,initial);
-  function resize(w,h,config) {
+  // Mobile and speed profiles use only the scene, output and lens passes.
+  // A later profile switch may happen while the detail modules are in flight.
+  let ao=null,loading=false,current=initial,w=width,h=height;
+  let buffers=configureBuffers(composer,null,null,initial);
+  async function enableDetails(startup){
+    loading=true;
+    const manager=THREE.DefaultLoadingManager;
+    if(startup)manager.itemStart('detailPasses.js');
+    try{
+      const {detailPasses}=await import('./detailPasses.js');
+      if(!current.ao&&!current.bloom)return;
+      const {gtaoPass,bloomPass}=detailPasses(scene,camera,w,h);
+      buffers=configureBuffers(composer,gtaoPass,bloomPass,current);
+      composer.insertPass(gtaoPass,1);
+      composer.insertPass(bloomPass,2);
+      ao=gtaoPass;
+      buffers.resize(w,h,current);
+    }catch(error){
+      console.warn('Zusätzliche Grafikeffekte nicht verfügbar',error);
+    }finally{
+      loading=false;
+      if(startup)manager.itemEnd('detailPasses.js');
+    }
+  }
+  function resize(nextWidth,nextHeight,config,startup=false) {
+    w=nextWidth;h=nextHeight;current=config;
     buffers.resize(w,h,config);
+    if(!ao&&!loading&&(config.ao||config.bloom))enableDetails(startup);
     bodycamPass.uniforms.uSimpleLens.value=!!config.simpleLens;
     bodycamPass.uniforms.uAspect.value=w/Math.max(1,h);
   }
 
-  resize(width,height,initial);
-  return {composer, update, setExtraGlitch, resize,prepare:buffers.prepare,ao:gtaoPass};
+  resize(width,height,initial,true);
+  return {composer, update, setExtraGlitch, resize,prepare:()=>buffers.prepare(),get ao(){return ao}};
 }

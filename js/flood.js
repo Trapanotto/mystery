@@ -1,5 +1,5 @@
 import * as T from '../vendor/three.js';
-import {createGlowSpriteTexture} from './textures.js';
+import {sharedGlow} from './textures.js';
 
 export const floodHint='Drücke R am Pegel und halte den Kirchturm im Blick, wenn das Wasser steigt.';
 export const floodFinding='Im gefluteten Dorf brennt Licht im Kirchturm. Die Uhr läuft weiter. Sie zeigt 22:56 Uhr, genau wie die Meldung aus dem Pegelhaus.';
@@ -56,7 +56,7 @@ export function floodScene(scene){
   }));
   water.material.forceSinglePass=true;
   water.rotation.x=-Math.PI/2;water.position.z=-32;
-  const beacon=new T.Sprite(new T.SpriteMaterial({map:createGlowSpriteTexture(),color:0xffbf66,
+  const beacon=new T.Sprite(new T.SpriteMaterial({map:sharedGlow(),color:0xffbf66,
     blending:T.AdditiveBlending,depthWrite:false,fog:false}));
   beacon.position.copy(clock);beacon.position.z+=.2;
   water.visible=beacon.visible=false;

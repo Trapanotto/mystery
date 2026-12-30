@@ -2,17 +2,19 @@ import * as T from '../vendor/three.js';
 
 // Additional castings on the existing glTF drum. Coordinates in metres.
 export function fittings(){
-  const positions=[],normals=[],colors=[];
+  const positions=[],normals=[],colors=[],indices=[];
   const steel=new T.Color(0x77756b),iron=new T.Color(0x302a26),paint=new T.Color(0x67523b);
   const temp=new T.Vector3();
   function part(geo,x,y,z,tint,angle=0){
     geo.rotateZ(angle);geo.translate(x,y,z);
     const {position,normal}=geo.attributes;
-    const count=geo.index?.count??position.count;
-    for(let i=0;i<count;i++){
-      const j=geo.index?geo.index.getX(i):i;
-      temp.fromBufferAttribute(position,j).toArray(positions,positions.length);
-      temp.fromBufferAttribute(normal,j).toArray(normals,normals.length);
+    // Keep the primitive's split normals at sharp edges but share each
+    // vertex between the triangles that use it.
+    const base=positions.length/3;
+    for(const index of geo.index.array)indices.push(base+index);
+    for(let i=0;i<position.count;i++){
+      temp.fromBufferAttribute(position,i).toArray(positions,positions.length);
+      temp.fromBufferAttribute(normal,i).toArray(normals,normals.length);
       colors.push(tint.r,tint.g,tint.b);
     }
   }
@@ -34,6 +36,7 @@ export function fittings(){
   const geo=new T.BufferGeometry();
   for(const [name,array] of [['position',positions],['normal',normals],['color',colors]])
     geo.setAttribute(name,new T.Float32BufferAttribute(array,3));
+  geo.setIndex(indices);
   return geo;
 }
 
@@ -58,6 +61,7 @@ export function winchFinish(mat,grain){
         float rust=smoothstep(.13,.36,1.-(.64*patina.x+.36*oxide.x)+.055*sin(coord.x*13.+coord.y*9.));
         float paintLoss=0.;
         vec2 treadNormal=vec2(0.);
+        float wireSlope=0.;
         float cableDetail=1.-smoothstep(.006,.022,fwidth(wp.z));
         if(floorPlate){
           vec2 tile=wp.xz*vec2(1.,.8);
@@ -85,17 +89,24 @@ export function winchFinish(mat,grain){
           float wear=smoothstep(.68,.78,radius)+.64*(1.-smoothstep(.15,.3,radius));
           paintLoss=clamp(rust+.29*wear,0.,1.);
           vec3 enamel=mix(vec3(.07,.132,.125),vec3(.134,.061,.024),paintLoss);
-          float wire=.65+.24*cos(wp.z*112.+atan(hub.y,hub.x+.0001)*4.)*cableDetail;
+          // Raised coils catch the torch on one flank. Keep the grooves
+          // shaded and fade the relief once the pitch is subpixel.
+          float phase=wp.z*112.+atan(hub.y,hub.x+.0001)*4.;
+          float crest=cos(phase)*cableDetail;
+          float wire=.67+.31*crest;
+          wireSlope=sin(phase)*.55*cable*cableDetail;
+          paintLoss*=1.-cable*(.51+.23*crest);
           diffuseColor.rgb=mix(enamel,vec3(.072,.061,.045)*wire,cable)*(.49+.7*oxide.x);
           float mount=1.-smoothstep(.365,.375,wp.y);
           diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.041,.046,.042)*(.38+.85*oxide.x),mount);
-          roughnessFactor=.33+.43*paintLoss-.11*cable;
+          roughnessFactor=.33+.43*paintLoss-cable*(.025+.037*crest);
         }
       `).replace('#include <metalnessmap_fragment>',`
         #include <metalnessmap_fragment>
         metalnessFactor*=1.-paintLoss*.85;
       `).replace('#include <normal_fragment_maps>',`
         #include <normal_fragment_maps>
+        if(wireSlope!=0.)normal=normalize(normal+viewMatrix[2].xyz*wireSlope);
         if(floorPlate)normal=normalize(normal+mat3(viewMatrix)*vec3(treadNormal.x,0.,treadNormal.y));
       `);
   };

@@ -57,3 +57,13 @@ for(let t=17.1;t<31.49;t+=.2){
   update(t,p,scan,camera);
   assert(beam.material.depthTest);
 }
+
+const front={value:{x:0,y:0}};
+const fog=shaft({position:{value:p},power:{value:1},valleyFront:front});
+fog.update(24,p,1,camera);
+const mist=fog.beam.material.uniforms.mistState.value;
+const dry=mist.clone();
+front.value.x=12;front.value.y=.9;
+fog.update(24,p,1,camera);
+assert(mist.x>dry.x&&mist.y>dry.y);
+assert.equal(fog.spot.intensity,1750);

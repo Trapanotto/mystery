@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import * as T from './vendor/three.js';
-import {rainGlass,waterTile} from './js/rainGlass.js';
+import {rainGlass,waterTile,paneLight} from './js/rainGlass.js';
 import {randomSource} from './js/terrain.js';
+import {temperatures} from './js/houseLamps.js';
 import {roadLight} from './js/roadLight.js';
 
 const gltf=JSON.parse(readFileSync('assets/architecture/altgrund.gltf'));
@@ -21,7 +22,18 @@ for(const p of primitives){
   assert.ok(Number.isInteger(TEXCOORD_0));
   const n=gltf.accessors[POSITION].count;
   assert.equal(n%24,0);assert.equal(gltf.accessors[p.indices].count,n/24*36);
+  const geometry=new T.BufferGeometry();
+  geometry.setAttribute('position',new T.Float32BufferAttribute(n*3,3));
+  const id=primitives.indexOf(p);
+  paneLight(geometry,id);
+  const light=geometry.attributes.paneLight;
+  assert.equal(light.array.byteLength,4*n);
+  assert.ok(light.normalized);
   for(let start=0;start<n;start+=24){
+    const brightness=.035+.16*Math.max(0,Math.sin((id+1)*37.15+start*.31));
+    const tint=new T.Color(temperatures[id%temperatures.length]);
+    assert(Math.abs(light.getX(start)*.2-brightness*tint.r)<.0004);
+    for(let i=1;i<24;i++)assert.equal(light.getW(start+i),light.getW(start));
     const vertices=Array.from({length:24},(_,i)=>read(POSITION,start+i));
     const centre=new T.Box3().setFromPoints(vertices).getCenter(new T.Vector3());
     for(let i=0;i<24;i++)assert.ok(vertices[i].sub(centre).dot(read(NORMAL,start+i))>0);

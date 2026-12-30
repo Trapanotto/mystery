@@ -23,8 +23,20 @@ export function roomLight(scene,deck){
           .replace('#include <roughnessmap_fragment>',`
             #include <roughnessmap_fragment>
             roughnessFactor=max(.47,roughnessFactor);
+            // The lower boards sat below the village flood line. Moisture
+            // lingers along the skirting and in the softer grain.
+            vec3 boardPos=cameraPosition-(vec4(vViewPosition,0.)*viewMatrix).xyz;
+            vec2 gap=roomHalf.xz-abs(boardPos.xz-roomCentre.xz);
+            float trim=min(gap.x,gap.y);
+            float insideFloor=bounceStrength*smoothstep(-.05,.08,trim);
+            float contact=insideFloor*(1.-smoothstep(.12,.52,trim));
+            float wetEdge=insideFloor*(1.-smoothstep(.15,.96,trim+.55*(roughnessFactor-.65)));
+            float soak=wetEdge*(1.-smoothstep(-4.75,-4.22,boardPos.y));
+            diffuseColor.rgb*=mix(vec3(1.),vec3(.49,.64,.57),soak);
+            roughnessFactor=mix(roughnessFactor,.41,soak*.73);
           `)
           .replace('#include <opaque_fragment>',`
+            outgoingLight*=1.-.54*contact;
             outgoingLight=outgoingLight/(1.+outgoingLight*.48);
             #include <opaque_fragment>
           `);
@@ -48,15 +60,29 @@ export function roomLight(scene,deck){
           vec3 fromSurface=vec3(rp.x,h,rp.z);
           float floorLight=surfacePatch(vec3(0.,-.12,0.)-fromSurface,n,5.);
           float ceilingLight=surfacePatch(vec3(0.,3.18,0.)-fromSurface,n,8.);
-          float sideLight=surfacePatch(vec3(-sign(rp.x)*roomHalf.x,1.45,0.)-fromSurface,n,10.);
+          // Crossfade the two wall patches rather than moving one emitter
+          // across the centreline when the surface crosses the room axis.
+          vec3 wallRay=vec3(roomHalf.x,1.45,0.)-fromSurface;
+          float rightBounce=surfacePatch(wallRay,n,10.);
+          wallRay.x-=2.*roomHalf.x;
+          float sideLight=mix(rightBounce,surfacePatch(wallRay,n,10.),smoothstep(-1.,1.,rp.x));
           float aperture=roomHalf.x*.5+.3875;
-          vec3 windowRay=vec3(aperture*sign(rp.x),1.52,roomHalf.z)-fromSurface;
-          float daylight=surfacePatch(windowRay,n,3.2)+surfacePatch(vec3(-aperture*sign(rp.x),1.52,roomHalf.z)-fromSurface,n,3.2);
+          vec3 leftRay=vec3(-aperture,1.52,roomHalf.z)-fromSurface;
+          vec3 rightRay=leftRay+vec3(2.*aperture,0.,0.);
+          vec2 dist2=max(vec2(.002),vec2(dot(leftRay,leftRay),dot(rightRay,rightRay)));
+          vec2 invDist=inversesqrt(dist2);
+          vec3 leftDir=leftRay*invDist.x,rightDir=rightRay*invDist.y;
+          vec2 facing=max(vec2(0.),vec2(dot(n,leftDir),dot(n,rightDir)));
+          vec2 patches=(.13+.87*facing)*3.2/(3.2+dist2);
+          float daylight=patches.x+patches.y;
           vec3 indirect=bounceTint*(vec3(.62,.39,.21)*floorLight+vec3(.59,.54,.47)*ceilingLight+.32*sideLight);
           indirect+=vec3(.46,.69,1.)*daylight;
           reflectedLight.indirectDiffuse+=amount*indirect*material.diffuseColor;
           vec3 reflected=reflect(-inverseTransformDirection(geometryViewDir,viewMatrix),n);
-          float sheen=pow(max(0.,dot(reflected,normalize(windowRay))),mix(24.,3.,roughnessFactor));
+          // Both panes can appear in a polished surface, even from an
+          // oblique angle. Use one broad lobe where the highlights overlap.
+          float alignment=max(dot(reflected,leftDir),dot(reflected,rightDir));
+          float sheen=pow(clamp(alignment,0.,1.),mix(24.,3.,roughnessFactor));
           reflectedLight.indirectSpecular+=amount*material.specularColor*vec3(.48,.68,.92)*sheen*(1.-roughnessFactor);
         }
       `);

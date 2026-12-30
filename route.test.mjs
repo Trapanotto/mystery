@@ -38,3 +38,33 @@ assert.equal(end.y,world.floor(end.x,end.z)+3);
 assert.equal(film().update(world.indoor(end.x,end.z),{...end,y:end.y+1.67},Math.PI,0,0,true).action,1);
 assert.equal(guidance(world,[start],{x:15,z:0},0),null);
 console.log('All initial destinations, station exit, upper rooms and return paths verified');
+
+// An entrance ramp can cross the next spatial cell beyond the front wall.
+const {ground}=await import('./js/terrain.js');
+for(const house of world.houses){
+  const {x,y,z,w,d}=house;
+  for(const dx of [-w/2+.001,0,w/2-.001])for(const dz of [-d/2+.001,0,d/2-.001]){
+    assert.equal(world.indoor(x+dx,z+dz),house);
+    assert.equal(world.floor(x+dx,z+dz),y);
+  }
+  for(const dx of [-1.29,0,1.29])for(const distance of [.001,.75,1.499]){
+    const px=x+dx,pz=z+d/2+distance;
+    assert.equal(world.indoor(px,pz),undefined);
+    assert.ok(Math.abs(world.floor(px,pz)-(y+(ground(px,pz)-y)*distance/1.5))<1e-10);
+  }
+}
+
+// Even when the destination is unreachable, an already settled outdoor
+// cell should not trigger another collision sweep on the return edge.
+let moves=0;
+const strip={
+  indoor:()=>undefined,onFlight:()=>false,
+  move(x,z,nx,nz){
+    moves++;
+    return nx===0&&nz>=0&&nz<=3?0:null;
+  }
+};
+assert.equal(plan(strip,{x:0,y:0,z:0},{x:0,z:9,id:'pin'}),null);
+// Six unobstructed half-metre edges at eight calls each, plus blocked
+// neighbours. Sweeping all six return edges again would add 48 calls.
+assert(moves<140,moves);

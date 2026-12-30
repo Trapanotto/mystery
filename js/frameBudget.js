@@ -1,17 +1,21 @@
+import {UnsignedByteType} from '../vendor/three.js';
+
 // The scene pass starts in the second target. Keep depth and multisampling
 // there only. GTAO can change the swap count, so restore roles every frame.
 export function configureBuffers(composer,ao,bloom,initial){
   const scene=composer.renderTarget2,screen=composer.renderTarget1;
   screen.samples=0;
-  for(const target of [screen,ao.gtaoRenderTarget,ao.pdRenderTarget,bloom.renderTargetBright,
-    ...bloom.renderTargetsHorizontal,...bloom.renderTargetsVertical])target.depthBuffer=false;
+  screen.depthBuffer=false;
   let config=initial;
-  // Composer normally grows every pass to full resolution before downscaling.
-  // Forward only its final dimensions so resizing doesn't allocate twice.
-  const sizeAO=ao.setSize.bind(ao),sizeBloom=bloom.setSize.bind(bloom);
   const scale=(n,s)=>Math.max(1,Math.floor(n*s));
-  ao.setSize=(x,y)=>sizeAO(scale(x,config.aoScale),scale(y,config.aoScale));
-  bloom.setSize=(x,y)=>sizeBloom(Math.max(32,scale(x,config.bloom)),Math.max(32,scale(y,config.bloom)));
+  if(ao&&bloom){
+    for(const target of [ao.gtaoRenderTarget,ao.pdRenderTarget,bloom.renderTargetBright,
+      ...bloom.renderTargetsHorizontal,...bloom.renderTargetsVertical])target.depthBuffer=false;
+    // Apply the final scaled dimensions on the first resize.
+    const sizeAO=ao.setSize.bind(ao),sizeBloom=bloom.setSize.bind(bloom);
+    ao.setSize=(x,y)=>sizeAO(scale(x,config.aoScale),scale(y,config.aoScale));
+    bloom.setSize=(x,y)=>sizeBloom(Math.max(32,scale(x,config.bloom)),Math.max(32,scale(y,config.bloom)));
+  }
   return {
     prepare(){
       composer.readBuffer=scene;
@@ -23,8 +27,15 @@ export function configureBuffers(composer,ao,bloom,initial){
         scene.dispose();
         scene.samples=config.samples;
       }
-      ao.enabled=config.ao;
-      bloom.enabled=config.bloom>0;
+      // With both detail passes off, only the tone-mapped sRGB output
+      // goes into this target. The scene and all lighting remain HDR.
+      const type=config.lean&&!config.ao&&!config.bloom?UnsignedByteType:scene.texture.type;
+      if(screen.texture.type!==type){
+        screen.dispose();
+        screen.texture.type=type;
+      }
+      if(ao)ao.enabled=config.ao;
+      if(bloom)bloom.enabled=config.bloom>0;
       composer.setSize(scale(w,config.ratio),scale(h,config.ratio));
     }
   };
@@ -93,11 +104,19 @@ export function frameMeter(renderer,panel,checkbox){
       panel.textContent=[
         fps.toFixed(1)+' FPS · P95 '+p95.toFixed(1)+' ms',
         mode+' · '+canvas.width+' × '+canvas.height,
-        'GTAO '+(ao.enabled?ao.width+' × '+ao.height:'aus'),
+        'GTAO '+(ao?.enabled?ao.width+' × '+ao.height:'aus'),
         'GPU '+(gpu===undefined?(ext?'…':'nicht messbar'):gpu.toFixed(1)+' ms'),
         calls+' Aufrufe · '+Math.round(triangles/1000)+' Tsd. Dreiecke'
       ].join('\n');
       elapsed=0;intervals.length=0;
     }
   };
+}
+
+// Keep nearly square texels across phone rotations without increasing the
+// pixel budget on square tablets. Resize only when the projection changes.
+export function mirrorSize(aspect,lean){
+  const ratio=Math.max(.4,Math.min(2.5,aspect));
+  const pixels=lean?256*144:320*180;
+  return [Math.floor(Math.sqrt(pixels*ratio)),Math.floor(Math.sqrt(pixels/ratio))];
 }

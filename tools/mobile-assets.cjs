@@ -13,7 +13,7 @@ async function jpeg(data,size){
 }
 // Keep positions and triangles exact. Encode unit normals on a four-byte
 // stride and in-range UVs as normalized shorts. Repeating UVs stay float.
-function sceneryStreams(file,source,name){
+function meshStreams(file,source,name){
   const streams=new Map();
   for(const mesh of file.meshes)for(const {attributes} of mesh.primitives){
     for(const key of ['NORMAL','TEXCOORD_0']){
@@ -45,13 +45,32 @@ function sceneryStreams(file,source,name){
   return streams;
 }
 
-async function pack(file,source,name,streams=new Map()){
+// WebGL reserves 65535 for primitive restart. Only narrow standalone
+// index buffers whose complete value range fits below that sentinel.
+function compactIndices(file,source,streams){
+  for(const mesh of file.meshes)for(const {indices} of mesh.primitives){
+    const a=file.accessors[indices];
+    if(a?.componentType!==5125||a.type!=='SCALAR'||a.byteOffset||a.sparse)continue;
+    const view=file.bufferViews[a.bufferView];
+    if(view.byteStride||view.byteLength!==a.count*4||
+       file.accessors.some(other=>other!==a&&other.bufferView===a.bufferView))continue;
+    const input=new Uint32Array(source.buffer,source.byteOffset+(view.byteOffset||0),a.count);
+    if(input.some(index=>index>=65535))continue;
+    streams.set(a.bufferView,Buffer.from(Uint16Array.from(input).buffer));
+    a.componentType=5123;
+  }
+}
+
+async function pack(file,source,name,streams=new Map(),imageSize=384){
+  // These two startup meshes also shrink on the wire. The furniture
+  // indices compress better with gzip in their original 32-bit layout.
+  if(name==='fir_sapling'||name==='mountainside')compactIndices(file,source,streams);
   const chunks=[],images=new Set((file.images||[]).map(i=>i.bufferView));
   let length=0;
   for(const [i,v] of file.bufferViews.entries()){
     const offset=v.byteOffset||0;
     let part=streams.get(i)??source.subarray(offset,offset+v.byteLength);
-    if(images.has(i)&&part[0]===255&&part[1]===216)part=await jpeg(part,384);
+    if(images.has(i)&&part[0]===255&&part[1]===216)part=await jpeg(part,imageSize);
     v.byteOffset=length;v.byteLength=part.length;
     const gap=pad(part.length);
     chunks.push(part,gap);length+=part.length+gap.length;
@@ -116,7 +135,58 @@ async function probe(){
   }
   save('kloppenheim_06.hdr',Buffer.concat([Buffer.from('#?RADIANCE\nFORMAT=32-bit_rle_rgbe\n\n-Y '+height/4+' +X '+width/4+'\n'),result]));
 }
+async function architecture(name){
+  const id=name==='sperre'?name:'altgrund',file=JSON.parse(load('architecture/'+id+'.gltf'));
+  if(id==='altgrund')split(file,name==='werk');
+  const source=load('architecture/'+id+'.bin');
+  await pack(file,source,name,meshStreams(file,source,name));
+}
+async function model(name,furniture=false){
+  const b=load('models/'+name+'.glb'),end=20+b.readUInt32LE(12);
+  const file=JSON.parse(b.subarray(20,end)),source=b.subarray(end+8);
+  // Multi-part furniture is merged at runtime. Keep all its vertex
+  // streams in the same format even when some UVs exceed one.
+  const multipart=file.meshes.length>1||file.meshes[0].primitives.length>1;
+  const quantize=!furniture||!multipart||(file.materials.length>1&&name!=='vintage_cabinet_01');
+  await pack(file,source,name,quantize?meshStreams(file,source,name):undefined);
+}
+// Bundle the external buffer and PBR maps so a room needs just one
+// request per model. Preserve image indices and material bindings.
+async function polyhaven(name){
+  const dir='polyhaven/'+name+'/';
+  const file=JSON.parse(load(dir+name+'.gltf'));
+  const source=load(dir+file.buffers[0].uri);
+  const streams=name==='sofa_02'?new Map():meshStreams(file,source,name);
+  for(const image of file.images){
+    const data=load(dir+image.uri);
+    delete image.uri;
+    image.mimeType='image/jpeg';
+    image.bufferView=file.bufferViews.length;
+    file.bufferViews.push({buffer:0,byteLength:data.length});
+    streams.set(image.bufferView,data);
+  }
+  await pack(file,source,name,streams,512);
+}
 async function build(){
+  const {furniturePacks,polyhavenFurniture}=await import('../js/mobileAssets.js');
+  if(process.argv.includes('--polyhaven')){
+    for(const name of polyhavenFurniture)await polyhaven(name);
+    return;
+  }
+  if(process.argv.includes('--furniture')){
+    for(const name of furniturePacks)await model(name,true);
+    return;
+  }
+  if(process.argv.includes('--landmarks')){
+    await architecture('sperre');
+    await model('Nadir');
+    return;
+  }
+  if(process.argv.includes('--buildings')){
+    for(const name of ['werk','village'])await architecture(name);
+    return;
+  }
+  for(const name of polyhavenFurniture)await polyhaven(name);
   await probe();
   for(const folder of ['polyhaven','architecture','']){
     for(const name of fs.readdirSync(path.join(base,folder))){
@@ -126,17 +196,10 @@ async function build(){
     }
   }
   save('fir-horizon.png',await sharp(load('models/fir-horizon.png')).resize(512).png({palette:true}).toBuffer());
-  for(const name of ['werk','village','sperre']){
-    const id=name==='sperre'?name:'altgrund',file=JSON.parse(load('architecture/'+id+'.gltf'));
-    if(id==='altgrund')split(file,name==='werk');
-    await pack(file,load('architecture/'+id+'.bin'),name);
-  }
+  for(const name of ['werk','village','sperre'])await architecture(name);
   for(const name of ['fir_sapling','dead-pine-tree','tree_stump_01','rock_09','rock_07','rock_moss_set_01',
-    'grass_medium_02','dry_branches_medium_01','mountainside','Nadir','metal_office_desk','vintage_cabinet_01']){
-    const b=load('models/'+name+'.glb'),end=20+b.readUInt32LE(12);
-    const file=JSON.parse(b.subarray(20,end)),source=b.subarray(end+8);
-    const scenery=!['Nadir','metal_office_desk','vintage_cabinet_01'].includes(name);
-    await pack(file,source,name,scenery?sceneryStreams(file,source,name):undefined);
+    'grass_medium_02','dry_branches_medium_01','mountainside','Nadir',...furniturePacks]){
+    await model(name,furniturePacks.has(name));
   }
 }
 build().catch(e=>{console.error(e);process.exitCode=1});

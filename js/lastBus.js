@@ -2,7 +2,7 @@ import {glassPrint,rearGuide} from './rearGlass.js';
 import {brakeState,brakeMist} from './brakeMist.js';
 import * as T from '../vendor/three.js';
 import {roadX,ground,randomSource} from './terrain.js';
-import {createGlowSpriteTexture} from './textures.js';
+import {sharedGlow} from './textures.js';
 
 export const stop={id:'bus',title:'Linie 4417 · Haltestelle',x:-1.16,z:-36.5};
 const key='reservoir.bus.1';
@@ -138,7 +138,7 @@ function coach(){
   const rubber=new T.MeshBasicMaterial({color:0x111515,transparent:true});
   const chrome=new T.MeshStandardMaterial({color:0xabab98,metalness:.62,roughness:.38,transparent:true});
   const light=new T.MeshBasicMaterial({color:new T.Color(5,3.1,1.4),transparent:true});
-  const glow=createGlowSpriteTexture();
+  const glow=sharedGlow();
   const haze=new T.SpriteMaterial({map:glow,blending:T.AdditiveBlending,depthWrite:false,color:0xffcb82});
   function parts(geometry,material,poses,parent=group){
     const mesh=new T.InstancedMesh(geometry,material,poses.length);

@@ -76,3 +76,30 @@ console.log('15 cues verified, three seamless loop boundaries, mute and single l
 const arrival=voices.length;
 audio.busBrake(true);audio.busBrake(false);
 assert.equal(voices.length,arrival+7);
+
+const flac=readFileSync(new URL('./assets/mobile/altgrund.flac',import.meta.url));
+assert.equal(flac.toString('ascii',0,4),'fLaC');
+assert(flac.length<bytes.length*.6);
+for(const mode of ['supported','unsupported','decode-error','missing']){
+  loads.length=0;
+  globalThis.document={createElement:()=>({canPlayType:()=>mode==='unsupported'?'':'probably'})};
+  globalThis.fetch=async path=>{
+    loads.push(path);
+    const packed=path.endsWith('.flac');
+    return {ok:!packed||mode!=='missing',arrayBuffer:async()=>packed?flac:bytes};
+  };
+  window.AudioContext=class extends Context{
+    decodeAudioData=async data=>{
+      if(data===flac&&mode==='decode-error')throw Error('unsupported');
+      return samples;
+    };
+  };
+  const start=voices.length,compact=createAudioSystem(true);
+  compact.setEnabled(true);compact.setEnabled(true);
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(voices.length,start+2);
+  assert.deepEqual(loads,[
+    ...(mode==='unsupported'?[]:['assets/mobile/altgrund.flac']),
+    ...(mode==='supported'?[]:['assets/audio/altgrund.wav'])
+  ]);
+}

@@ -54,6 +54,18 @@ export function layout(){
     if(r.h>4)r.stairX=x-r.side*(w/2-.83);
     houses.push(r);
   }
+  // Index rooms before shoreline placement, including the approach ramp
+  // beyond each door. Preserve insertion order at shared boundaries.
+  const cell=v=>Math.floor(v/4);
+  function insert(cells,item,left,right,back,front){
+    for(let i=cell(left);i<=cell(right);i++)for(let j=cell(back);j<=cell(front);j++){
+      const id=i*128+j;
+      if(!cells.has(id))cells.set(id,[]);
+      cells.get(id).push(item);
+    }
+  }
+  const interiors=new Map();
+  for(const r of rooms)insert(interiors,r,r.x-r.w/2,r.x+r.w/2,r.z-r.d/2,r.z+r.d/2+1.5);
   const rocks=slopeRocks();
   for(const {x,z,r} of rocks)if(r>.65)block(x,z,1.85*r,1.85*r);
   const shore=shoreline(indoor,rocks);
@@ -85,29 +97,30 @@ export function layout(){
       if(nz<next.z-next.d/2+.55)return null;
       if(upper&&next.stairX!==undefined)return next.y+3;
     }
-    return floor(nx,nz);
+    return next?next.y:outsideFloor(nx,nz);
   }
   // Index expanded wall bounds once, shared by walking and the map planner.
   const cells=new Map();
-  const cell=v=>Math.floor(v/4);
   for(const wall of walls){
     const [x,z,w,d]=wall;
-    for(let i=cell(x-w);i<=cell(x+w);i++)for(let j=cell(z-d);j<=cell(z+d);j++){
-      const id=i*128+j;
-      if(!cells.has(id))cells.set(id,[]);
-      cells.get(id).push(wall);
-    }
+    insert(cells,wall,x-w,x+w,z-d,z+d);
   }
   function open(x,z){
     return x>-33&&x<39&&z<34&&z>-98&&!cells.get(cell(x)*128+cell(z))?.some(([a,b,w,d])=>Math.abs(x-a)<w&&Math.abs(z-b)<d);
   }
   function indoor(x,z){
-    return rooms.find(r=>Math.abs(x-r.x)<=r.w/2&&Math.abs(z-r.z)<=r.d/2);
+    const candidates=interiors.get(cell(x)*128+cell(z));
+    if(candidates)for(const r of candidates){
+      if(Math.abs(x-r.x)<=r.w/2&&Math.abs(z-r.z)<=r.d/2)return r;
+    }
   }
   function floor(x,z){
     const r=indoor(x,z);
-    if(r)return r.y;
-    for(const room of rooms){
+    return r?r.y:outsideFloor(x,z);
+  }
+  function outsideFloor(x,z){
+    const candidates=interiors.get(cell(x)*128+cell(z));
+    if(candidates)for(const room of candidates){
       const dist=z-room.z-room.d/2;
       if(dist>0&&dist<1.5&&Math.abs(x-room.x)<1.3&&room.y<0)
         return room.y+(ground(x,z)-room.y)*dist/1.5;

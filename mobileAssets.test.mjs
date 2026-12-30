@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import {readFileSync,statSync} from 'node:fs';
 import {gunzipSync} from 'node:zlib';
-import {compact,configureAssets,mobileURL,unpack,afterStart,firstFrame,outsideStartView,resolveArrival} from './js/mobileAssets.js';
+import {architectureTextures,polyhavenFurniture,furniturePacks,compact,configureAssets,mobileURL,unpack,afterStart,firstFrame,outsideStartView,resolveArrival} from './js/mobileAssets.js';
 
 const base='assets/mobile/';
 function pack(name){
@@ -40,7 +40,28 @@ for(const name of ['werk','village']){
       for(const key of ['indices',...Object.keys(p.attributes)]){
         const a=original.accessors[ref[key]??ref.attributes[key]];
         const view=original.bufferViews[a.bufferView];
-        assert.deepEqual(read(p[key]??p.attributes[key]),raw.subarray(view.byteOffset,view.byteOffset+view.byteLength));
+        const index=p[key]??p.attributes[key],packed=file.accessors[index];
+        const data=read(index),src=raw.subarray(view.byteOffset,view.byteOffset+view.byteLength);
+        assert.equal(packed.count,a.count);
+        assert.equal(packed.type,a.type);
+        if(packed.componentType===a.componentType){
+          assert.deepEqual(data,src);
+          continue;
+        }
+        assert.ok(packed.normalized&&a.componentType===5126);
+        assert.equal(data.length,4*a.count);
+        const normal=key==='NORMAL';
+        assert(normal||key==='TEXCOORD_0');
+        assert.equal(packed.componentType,normal?5120:5123);
+        if(normal){
+          assert.equal(file.bufferViews[packed.bufferView].byteStride,4);
+          assert(file.extensionsRequired.includes('KHR_mesh_quantization'));
+        }
+        for(let j=0;j<a.count;j++)for(let k=0;k<(normal?3:2);k++){
+          const value=src.readFloatLE((j*(normal?3:2)+k)*4);
+          const q=normal?data.readInt8(j*4+k):data.readUInt16LE(j*4+k*2);
+          assert(Math.abs(q-value*(normal?127:65535))<=.50001);
+        }
       }
     }
   }
@@ -80,18 +101,48 @@ try{
 }finally{console.warn=warn}
 
 // Verify the quantized attribute streams against the original glTF files.
-let saved=0;
-for(const name of ['fir_sapling','mountainside','rock_09','grass_medium_02','tree_stump_01','dead-pine-tree','rock_07','rock_moss_set_01','dry_branches_medium_01']){
-  const bytes=readFileSync('assets/models/'+name+'.glb');
-  const end=20+bytes.readUInt32LE(12);
-  const source=JSON.parse(bytes.subarray(20,end));
+let saved=0,indexSavings=0;
+for(const name of ['sperre','Nadir',...furniturePacks,...polyhavenFurniture,'fir_sapling','mountainside','rock_09','grass_medium_02','tree_stump_01','dead-pine-tree','rock_07','rock_moss_set_01','dry_branches_medium_01']){
+  const external=name==='sperre'?'assets/architecture/sperre':
+    polyhavenFurniture.has(name)?'assets/polyhaven/'+name+'/'+name:null;
+  const bytes=readFileSync(external?external+'.bin':'assets/models/'+name+'.glb');
+  if(furniturePacks.has(name)){
+    assert(statSync(base+name+'.pack').size<bytes.length,name+' must save transfer bytes');
+  }
+  const end=external?0:20+bytes.readUInt32LE(12);
+  const source=JSON.parse(external?readFileSync(external+'.gltf'):bytes.subarray(20,end));
   const {file,read}=pack(name);
+  if(polyhavenFurniture.has(name)){
+    assert.deepEqual(file.materials,source.materials);
+    assert.deepEqual(file.textures,source.textures);
+    assert.equal(file.images.length,source.images.length);
+    for(const image of file.images){
+      assert.equal(image.uri,undefined);
+      assert.equal(image.mimeType,'image/jpeg');
+      assert(file.bufferViews[image.bufferView].byteLength>0);
+    }
+  }
   for(const m of file.meshes)for(const p of m.primitives){
-    for(const [key,id] of Object.entries(p.attributes)){
+    for(const [key,id] of Object.entries({...p.attributes,indices:p.indices})){
+      if(id===undefined)continue;
       const a=file.accessors[id],v=source.bufferViews[source.accessors[id].bufferView];
-      const start=end+8+(v.byteOffset||0),src=bytes.subarray(start,start+v.byteLength);
+      const start=(external?0:end+8)+(v.byteOffset||0),src=bytes.subarray(start,start+v.byteLength);
       const data=read(id);
-      if(!a.normalized){assert.deepEqual(src,data);continue}
+      if(a.componentType===source.accessors[id].componentType){assert.deepEqual(src,data);continue}
+      if(key==='indices'){
+        assert.equal(source.accessors[id].componentType,5125);
+        assert.equal(a.componentType,5123);
+        assert.equal(data.length,a.count*2);
+        assert.equal(src.length,a.count*4);
+        for(let i=0;i<a.count;i++){
+          const value=data.readUInt16LE(2*i);
+          assert(value<65535);
+          assert.equal(value,src.readUInt32LE(4*i));
+        }
+        indexSavings+=src.length-data.length;
+        continue;
+      }
+      assert(a.normalized&&(key==='NORMAL'||key==='TEXCOORD_0'));
       saved+=src.length-data.length;
       assert.equal(data.length,4*a.count);
       const normal=key==='NORMAL';
@@ -105,5 +156,35 @@ for(const name of ['fir_sapling','mountainside','rock_09','grass_medium_02','tre
     }
   }
 }
+assert.equal(indexSavings,64134);
+console.log('Index bytes saved',indexSavings);
 assert(saved>0);
-console.log('Scenery attribute bytes saved',saved);
+console.log('Model attribute bytes saved',saved);
+
+// Concurrent architecture packs share the image, but each parser owns
+// its texture transforms and glTF associations. Failed images can retry.
+{
+  const share=architectureTextures();
+  const images=[{uri:'../polyhaven/test.jpg'},{uri:'other.jpg'}];
+  const textures=[{source:0},{source:1},{source:0,sampler:0}];
+  let loads=0;
+  const parser=()=>({
+    json:{images,textures},associations:new Map(),
+    async loadTexture(){
+      loads++;
+      return {image:{},clone(){return {...this}}};
+    }
+  });
+  const a=parser(),b=parser();
+  const [first,second]=await Promise.all([share(a).loadTexture(0),share(b).loadTexture(0)]);
+  assert.equal(loads,1);
+  assert.notEqual(first,second);
+  assert.equal(first.image,second.image);
+  assert.deepEqual(b.associations.get(second),{textures:0});
+  assert.equal(share(a).loadTexture(1),null);
+  assert.equal(share(a).loadTexture(2),null);
+  const fresh=architectureTextures();
+  assert.equal(await fresh({...a,loadTexture:async()=>null}).loadTexture(0),null);
+  assert.ok(await fresh(b).loadTexture(0));
+  assert.equal(loads,2);
+}

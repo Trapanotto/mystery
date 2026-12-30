@@ -210,8 +210,16 @@ body.touch{overscroll-behavior:none;-webkit-user-select:none;-webkit-touch-callo
 .touchContext,.touchLens{bottom:calc(var(--base) + 68px)}
 #walkPad{position:absolute;bottom:var(--base);left:max(20px,env(safe-area-inset-left));width:var(--pad);height:var(--pad);
   border-radius:50%;display:grid;place-items:center;background:#09192250;box-shadow:inset 0 0 0 8px #fef2dd10}
-#walkPad:before{content:'⌃';position:absolute;top:4px;font:20px system-ui}
-#walkPad span{display:block;width:42%;aspect-ratio:1;border-radius:50%;background:#f6edda9c;border:1px solid #fff9;pointer-events:none}
+#walkPad:before{content:'';position:absolute;inset:3px;border-radius:50%;
+  background:repeating-conic-gradient(from -1deg,#fff3daac 0 2deg,transparent 2deg 15deg);
+  mask-image:radial-gradient(closest-side,transparent 90%,black 91%);pointer-events:none}
+#walkPad div{position:absolute;inset:0;display:flex;justify-content:center;pointer-events:none}
+#walkPad div svg{position:relative;top:-18px;stroke-width:3;filter:drop-shadow(0 1px 2px #000)}
+#walkPad:not(.running) path+path{display:none}
+#walkPad span{display:block;width:42%;aspect-ratio:1;border-radius:50%;pointer-events:none;
+  background:radial-gradient(circle at 50% 25%,#fff3dade,#c1bcaaa1);border:1px solid #fff9;
+  box-shadow:0 2px 6px #0007,inset 0 0 0 3px #222d321e}
+#walkPad.running{color:#ffdb91;border-color:currentColor}
 #walkPad.running span{background:#f5d79b}
 .touch:not(.shooting) #touchPad :is(.touchLens,[data-code=KeyP]),.shooting #touchPad :is(.touchContext,[data-code=KeyE]){display:none}
 .shooting #touchPad [data-code=KeyC]{border-color:#ffdf9e;color:#ffdf9e}
@@ -251,3 +259,19 @@ body>canvas:not([id]){position:fixed;inset:0;display:block}
 .touch #receiver small{white-space:normal}
 .touch #mapTools select{font-size:16px}
 .touch #bearing{max-width:92%;line-height:1.35}
+
+#mapZoom{display:none}
+.touch #map{touch-action:none}
+.touch #mapTools:not([hidden])+#mapZoom{
+  position:fixed;z-index:4;right:max(10px,env(safe-area-inset-right));top:calc(50% - 30px);
+  transform:translateY(-50%);display:grid;gap:4px
+}
+#mapZoom button{width:44px;height:44px;padding:0;font:bold 19px monospace;border-radius:50%;
+  background:#233e42;color:#fff3da;border:1px solid #fff3da;touch-action:manipulation}
+#mapZoom button:disabled{background:#394548;color:#aeb9b6}
+@media(orientation:portrait){
+  .touch #mapTools:not([hidden])+#mapZoom{
+    top:max(6px,env(safe-area-inset-top));right:50%;transform:translateX(50%);display:flex
+  }
+  .touch #map{width:min(95vw,calc((100dvh - 175px)/1.1));top:calc(50% - 27px)}
+}

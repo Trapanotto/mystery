@@ -107,7 +107,16 @@ export function createGlowSpriteTexture(innerColor = 'rgba(255, 255, 255, 1)', m
   ctx.fillRect(0, 0, 256, 256);
   return finalizeTexture(canvas, { srgb: true, clamp: true });
 }
-export function createMistTexture() {
+// These immutable maps belong to the page, not an individual lamp or
+// particle system. Custom-colour glows still have independent lifetimes.
+let glow,mist;
+export function sharedGlow(){
+  return glow??=createGlowSpriteTexture();
+}
+export function sharedMist(){
+  return mist??=createMistTexture();
+}
+function createMistTexture() {
   const size = 256;
   const { canvas, ctx } = makeCanvas(size, size);
   const rng = mulberry32(2020);
@@ -206,4 +215,72 @@ export function needles(){
     }
   }
   return finalizeTexture(canvas,{clamp:true});
+}
+
+// Rasterize the mineral flecks into one opaque tile. Fractional edge
+// coverage keeps fine grain smooth without 85,000 canvas draw commands.
+export function* grainSteps(data,random){
+  const size=512;
+  for(let i=0;i<data.length;i+=4){
+    data[i]=172;data[i+1]=170;data[i+2]=162;data[i+3]=255;
+  }
+  for(let i=0;i<85000;i++){
+    // The first 4000 flecks are larger and cover more rows.
+    if(i===4000||i>4000&&i%12000===0)yield;
+    const dark=random()<.5;
+    const r=i<4000?random()*9:1.6,x=random()*size,y=random()*size;
+    const right=Math.min(size,x+r),bottom=Math.min(size,y+r);
+    const red=dark?23:255,green=dark?21:255,blue=dark?22:255;
+    for(let row=Math.floor(y);row<bottom;row++){
+      const alpha=(Math.min(row+1,bottom)-Math.max(row,y))*(dark?40:50)/255;
+      for(let col=Math.floor(x);col<right;col++){
+        const a=alpha*(Math.min(col+1,right)-Math.max(col,x));
+        const k=(row*size+col)*4;
+        data[k]+=a*(red-data[k]);
+        data[k+1]+=a*(green-data[k+1]);
+        data[k+2]+=a*(blue-data[k+2]);
+      }
+    }
+  }
+}
+
+export async function paintDuringLoad(steps,textures,manager,name){
+  manager.itemStart(name);
+  try{
+    // Let model requests start before painting. Resume on a task boundary
+    // so input, progress updates and network callbacks can run between slices.
+    do{
+      if(globalThis.scheduler?.yield)await globalThis.scheduler.yield();
+      else await new Promise(resolve=>setTimeout(resolve,0));
+    }while(!steps.next().done);
+    for(const texture of textures)texture.needsUpdate=true;
+  }catch(error){
+    console.error(error);
+    manager.itemError(name);
+  }finally{manager.itemEnd(name)}
+}
+
+export function roadTextures(rand,manager){
+  const tile=makeCanvas(512,512),metal=makeCanvas(512,1024);
+  const stone=finalizeTexture(tile.canvas),stain=finalizeTexture(metal.canvas);
+  function* paint(){
+    const image=tile.ctx.createImageData(512,512);
+    yield* grainSteps(image.data,rand);
+    tile.ctx.putImageData(image,0,0);
+    yield;
+    const c=metal.ctx;
+    c.drawImage(stone.image,0,0,512,1024);
+    for(let i=0;i<1200;i++){
+      const x=rand()*512,y=rand()*1024;
+      c.fillStyle=rand()<.6?'#201a130c':'#e8edf214';c.fillRect(x,y-300,rand()**3*13,rand()*620);
+    }
+    for(let i=0;i<8;i++){c.fillStyle='#25252a49';c.fillRect(0,i*128,512,2)}
+    const g=c.createLinearGradient(0,0,0,1024);
+    g.addColorStop(0,'#11141599');g.addColorStop(.18,'#14141400');g.addColorStop(.74,'#34333022');g.addColorStop(1,'#101312ce');
+    c.fillStyle=g;c.fillRect(0,0,512,1024);
+  }
+  const steps=paint();
+  if(manager)paintDuringLoad(steps,[stone,stain],manager,'Leitplanke');
+  else while(!steps.next().done){}
+  return {stone,stain};
 }

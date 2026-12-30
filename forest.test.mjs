@@ -1,19 +1,21 @@
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import * as T from './vendor/three.js';
-import {ground,randomSource} from './js/terrain.js';
-import {forestSites,ledges,undergrowth,canopyShade} from './js/forest.js';
+import {basinGeometry,ground,randomSource} from './js/terrain.js';
+import {forestGeometry,forestSites,ledges,undergrowth,canopyShade} from './js/forest.js';
 const sites=forestSites(randomSource(),ground);
 assert.deepEqual(sites,forestSites(randomSource(),ground));
 assert(sites.length>700&&sites.length<1300);
 assert.equal(new Set(sites.map(s=>s.tile)).size,4);
-const grid=new T.PlaneGeometry(104,160,104,160).rotateX(-Math.PI/2).translate(0,0,-32);
-const pos=grid.attributes.position;
-for(let i=0;i<pos.count;i++){
-  const u=pos.getX(i),v=pos.getZ(i);
-  const x=u+Math.sign(u)*Math.max(0,Math.abs(u)-40)*4;
-  const z=v+Math.max(0,v-36)*3.6-Math.max(0,-100-v)*3.25;
-  pos.setXYZ(i,x,ground(x,z),z);
+const grid=basinGeometry(sites);
+const {color,position}=grid.attributes;
+assert.equal(color.array.byteLength,position.count*6);
+assert.equal(color.normalized,true);
+const open=basinGeometry([]).attributes.color;
+const canopy=canopyShade(sites);
+for(let i=0;i<position.count;i++){
+  const factor=canopy(position.getX(i),position.getZ(i));
+  assert(Math.abs(color.getX(i)-open.getX(i)*factor)<=1/65535);
 }
 const terrain=new T.Mesh(grid,new T.MeshBasicMaterial());
 for(const [i,s] of sites.entries()){
@@ -36,6 +38,15 @@ assert(shelf.length>20);
 assert(shelf.every(s=>Math.abs(s.y-9.3)<1e-5&&Math.abs(s.x-65)<12));
 assert.equal(ledges(slope,[new T.Matrix4().makeTranslation(0,8,-25)],randomSource(),ground).length,0);
 assert.equal(ledges(slope.rotateX(Math.PI),[place],randomSource(),ground).length,0);
+// Projected area scales with X and Z. A degenerate face and a steep
+// instance must not consume any of the seeded random sequence.
+const patch=new T.PlaneGeometry(12,12,2,2).rotateX(-Math.PI/2);
+const stretch=new T.Matrix4().makeScale(2,1,2).setPosition(65,10,-24);
+const steep=new T.Matrix4().makeRotationX(1.2).setPosition(65,10,-24);
+const flat=new T.Matrix4().makeScale(0,1,0);
+const reference=ledges(new T.PlaneGeometry(24,24,2,2).rotateX(-Math.PI/2),[place],randomSource(),ground);
+assert.ok(reference.length>20);
+assert.deepEqual(ledges(patch,[flat,steep,stretch],randomSource(),ground),reference);
 const young=undergrowth(sites,randomSource(),ground);
 assert(young.length>1000&&young.length<1800);
 assert.deepEqual(young,undergrowth(sites,randomSource(),ground));
@@ -59,3 +70,14 @@ assert.equal(isolated(-9,8),isolated(-7,8));
 assert.equal(isolated(-8,9),isolated(-7,8));
 assert.equal(isolated(0,8),1);
 console.log('Canopy shade continuous across cells, bounded and outside playable area');
+
+const trees=[...sites,...young];
+const grove=forestGeometry(trees);
+assert.equal(grove.instanceCount,trees.length);
+const {rootPosition,traits}=grove.attributes;
+assert.equal(rootPosition.array.byteLength+traits.array.byteLength,28*trees.length);
+for(const [i,tree] of trees.entries()){
+  const {x,y,z,width,height,tile,shade}=tree;
+  assert.deepEqual(Array.from(rootPosition.array.subarray(i*3,i*3+3)),[x,y,z].map(Math.fround));
+  assert.deepEqual(Array.from(traits.array.subarray(i*4,i*4+4)),[width,height,tile,shade].map(Math.fround));
+}

@@ -38,7 +38,9 @@ export const roadInputs=`
 export const roadRain=`
   // Keep rain rings in world space and attenuate before subpixel aliasing.
   vec3 worldPos=cameraPosition-(vec4(vViewPosition,0.)*viewMatrix).xyz;
-  float nearRain=1.-smoothstep(4.,13.,length(vViewPosition));
+  vec2 pixel=fwidth(worldPos.xz)*2.1;
+  float resolved=1.-smoothstep(.018,.083,max(pixel.x,pixel.y));
+  float nearRain=resolved*(1.-smoothstep(4.,13.,length(vViewPosition)));
   if(nearRain*water>.02){
     vec2 cell=worldPos.xz*2.1;
     vec3 hash=fract(floor(cell).xyx*vec3(.1031,.103,.0973));

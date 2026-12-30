@@ -47,9 +47,9 @@ export function* search(world,start,point,budget=32){
   const upper=point.upper===true||point.id==='library'||point.id==='exposure';
   const radius=point.id==='exposure'?.52:point.id==='window'?.8:point.id==='pin'?.85:1.55;
   const queue=[],visited=new Set(),best=new Map();
-  function enqueue(x,z,y,prev){
-    const r=world.indoor(x,z);
-    const key=((Math.round((x-start.x)*2)+150)*280+Math.round((z-start.z)*2)+270)*2+Number(!!r&&y>r.y+1.5);
+  const cellKey=(x,z)=>((Math.round((x-start.x)*2)+150)*280+Math.round((z-start.z)*2)+270)*2;
+  function enqueue(x,z,y,prev,cell,r){
+    const key=cell+Number(!!r&&y>r.y+1.5);
     if(visited.has(key))return;
     const cost=prev?prev.cost+Math.hypot(x-prev.x,z-prev.z,y-prev.y):0;
     if(cost>=(best.get(key)??Infinity))return;
@@ -59,7 +59,10 @@ export function* search(world,start,point,budget=32){
       Math.hypot(room.stairX-x,room.z+1.85-z):remaining;
     push(queue,{x,y,z,key,prev,cost,score:cost+priority*1.45,remaining});
   }
-  enqueue(start.x,start.z,start.y,null);
+  enqueue(start.x,start.z,start.y,null,cellKey(start.x,start.z),world.indoor(start.x,start.z));
+  function settled(key,lowerBound){
+    return visited.has(key)||(best.get(key)??Infinity)<lowerBound;
+  }
   while(queue.length&&visited.size<4500){
     const p=pop(queue);
     if(visited.has(p.key))continue;
@@ -74,8 +77,13 @@ export function* search(world,start,point,budget=32){
     }
     for(const [dx,dz] of dirs){
       const x=p.x+dx*.5,z=p.z+dz*.5;
+      // Reject only edges that cannot improve either reachable floor.
+      // Horizontal distance bounds the 3D cost even on ramps and stairs.
+      const cell=cellKey(x,z),next=world.indoor(x,z);
+      const lowerBound=p.cost+(dx&&dz?Math.SQRT1_2:.5)-1e-9;
+      if(settled(cell,lowerBound)&&(!next||settled(cell+1,lowerBound)))continue;
       const y=traverse(world,p,x,z);
-      if(y!==null)enqueue(x,z,y,p);
+      if(y!==null)enqueue(x,z,y,p,cell,next);
     }
   }
   return null;

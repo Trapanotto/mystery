@@ -1,4 +1,4 @@
-import {compact,loadModel,afterStart} from './mobileAssets.js';
+import {placeStatic,compact,loadModel,afterStart} from './mobileAssets.js';
 import * as T from '../vendor/three.js';
 import {winchFinish,fittings} from './winch.js';
 import {surface} from './surfaces.js';
@@ -8,12 +8,12 @@ import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
 
 // The map and glTF use metres and share a world origin. Each address references
 // a shared roof mesh and has separate interior, street and distant geometry.
-export function buildings({scene,amber,red,tube,illuminate,signal}){
+export function buildings({loader=new GLTFLoader(),scene,amber,red,tube,illuminate,signal}){
   const hardware=new T.Mesh(fittings(),new T.MeshStandardMaterial({vertexColors:true,metalness:.61,roughness:.44}));
   hardware.position.set(10.3,1,17.41);hardware.name='Seilwinde';hardware.receiveShadow=true;
   const glaze=rainGlass(signal,randomSource());
   const lights={amber,red,tube},houses=[];
-  const loader=new GLTFLoader(),url='assets/architecture/altgrund.gltf';
+  const url='assets/architecture/altgrund.gltf';
   function install({scene:model},part){
     // A fallback to the original combined scene must not duplicate buildings.
     if(part)for(const child of [...model.children]){
@@ -45,8 +45,8 @@ export function buildings({scene,amber,red,tube,illuminate,signal}){
       illuminate.attach(obj);
       if(machine)winchFinish(mat,surface('worn_asphalt').roughnessMap);
     });
-    scene.add(model);
-    if(part!=='village')scene.add(hardware);
+    placeStatic(scene,model);
+    if(part!=='village')placeStatic(scene,hardware);
     scene.traverse(o=>{if(o.isDirectionalLight)o.shadow.needsUpdate=true});
   }
   let pending=compact;

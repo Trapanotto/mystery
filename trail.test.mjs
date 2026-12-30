@@ -48,3 +48,17 @@ assert(marks.instanceMatrix.array.every(Number.isFinite));
 show(path,null,2);
 assert(!marks.visible);
 console.log('Live rerouting, stair cues and keyboard route to library OK');
+
+// The guide can be regenerated between frames, and hidden during photos.
+const version=marks.instanceMatrix.version;
+show(path,{...step},3);
+assert(marks.visible);
+assert.equal(marks.instanceMatrix.version,version);
+show(path,{...step,nearest:step.nearest+1},4);
+assert.equal(marks.instanceMatrix.version,version+1);
+show(path.slice(),{...step,nearest:step.nearest+1},5);
+assert.equal(marks.instanceMatrix.version,version+2);
+show(path,{nearest:path.length-1,left:1},6);
+assert(!marks.visible);
+show(path,{nearest:path.length-1,left:1},7);
+assert(!marks.visible);

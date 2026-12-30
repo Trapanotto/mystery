@@ -38,20 +38,20 @@ export function waterTile(random){
 // when both scene lights have moved to a different street.
 export function paneLight(geometry,houseId){
   const pos=geometry.attributes.position;
-  const values=new Float32Array(pos.count*3);
+  // RGB stores linear light in [0,.2]. The fourth byte locates the
+  // warm patch behind each opening and offsets its rain pattern.
+  const values=new T.Uint8BufferAttribute(pos.count*4,4,true);
   if(houseId!==undefined){
     const tint=new T.Color(temperatures[houseId%temperatures.length]);
     for(let start=0;start<pos.count;start+=24){
       const seed=Math.sin((houseId+1)*37.15+start*.31);
       const brightness=.035+.16*Math.max(0,seed);
-      for(let i=start;i<start+24&&i<pos.count;i++){
-        values[i*3]=tint.r*brightness;
-        values[i*3+1]=tint.g*brightness;
-        values[i*3+2]=tint.b*brightness;
-      }
+      const offset=.5+.5*Math.sin(start*1.72+houseId*12.91+1.);
+      for(let i=start;i<start+24&&i<pos.count;i++)
+        values.setXYZW(i,tint.r*brightness*5,tint.g*brightness*5,tint.b*brightness*5,offset);
     }
   }
-  geometry.setAttribute('paneLight',new T.BufferAttribute(values,3));
+  geometry.setAttribute('paneLight',values);
 }
 
 export function rainGlass(signal,random){
@@ -68,13 +68,13 @@ export function rainGlass(signal,random){
     material.onBeforeCompile=shader=>{
       Object.assign(shader.uniforms,{beads,glassWeather:signal.road.uniforms.showerClock,
         glassFlash:signal.flash,glassCraft:signal.position,glassVisible:signal.visibility,glassScan:signal.power});
-      shader.vertexShader='attribute vec3 paneLight; varying vec3 sillGlow; varying vec2 paneUV;\n'+shader.vertexShader.replace('#include <uv_vertex>',`
+      shader.vertexShader='attribute vec4 paneLight; varying vec3 sillGlow; varying vec3 paneUV;\n'+shader.vertexShader.replace('#include <uv_vertex>',`
         #include <uv_vertex>
-        paneUV=uv;
-        sillGlow=paneLight;
+        paneUV=vec3(uv,paneLight.a);
+        sillGlow=paneLight.rgb*.2;
       `);
       shader.fragmentShader=`
-        varying vec2 paneUV;
+        varying vec3 paneUV;
         varying vec3 sillGlow;
         uniform sampler2D beads;
         uniform vec2 glassWeather;
@@ -89,20 +89,28 @@ export function rainGlass(signal,random){
         float rim=min(min(paneUV.x,1.-paneUV.x),min(paneUV.y,1.-paneUV.y));
         float dust=(1.-smoothstep(0.,.16,rim))*(.5+.5*paneUV.y);
         float wet=0.,sparkle=0.;
+        // Different lanes drain at different speeds. Derive the filter
+        // footprint before the jumps in time offset at lane boundaries.
+        vec2 coord=vec2(dot(point,across),point.y)*1.94+paneUV.z*vec2(1.37,.83);
+        vec2 dx=dFdx(coord),dy=dFdy(coord);
         if(nearGlass>0.){
-          vec2 coord=vec2(dot(point,across),point.y)*1.94;
-          vec4 fine=texture2D(beads,coord*1.53);
+          vec4 fine=textureGrad(beads,coord*1.53,dx*1.53,dy*1.53);
           float lane=floor(coord.x*2.);
           float laneFade=smoothstep(.0,.11,.5-abs(fract(coord.x*2.)-.5));
           float rate=.095+.074*sin(lane*16.13);
-          vec4 run=texture2D(beads,coord*vec2(.96,.64)+vec2(0.,glassWeather.x*rate));
+          vec2 scale=vec2(.96,.64);
+          vec4 run=textureGrad(beads,coord*scale+vec2(0.,glassWeather.x*rate),dx*scale,dy*scale);
           run.ba*=laneFade;
           vec4 bead=mix(fine,run,smoothstep(.08,.46,run.b));
           wet=nearGlass*(.43+.57*glassWeather.y)*max(bead.b,run.a*.57);
           vec2 slope=(bead.rg-.502)*wet;
           normal=normalize(normal+mat3(viewMatrix)*(across*slope.x+vec3(0.,slope.y,0.)));
-          sparkle=wet*max(0.,bead.g-.62);
-          dust*=.62+.38*fine.a;
+          // A cold upper glint and a smaller return along the lower rim.
+          float glint=smoothstep(.66,.91,bead.g-.24*(bead.r-.5));
+          float rimLight=smoothstep(.74,.93,1.-bead.g);
+          sparkle=wet*(.35*glint+.14*rimLight+.61*max(0.,bead.g-.58));
+          diffuseColor.rgb*=1.-wet*(.21-.14*glint);
+          dust*=mix(1.,.62+.38*fine.a,nearGlass);
         }
         roughnessFactor=clamp(.145+.23*dust-.072*wet,.065,.43);
         diffuseColor.rgb*=mix(vec3(1.),vec3(.58,.49,.36),dust);
@@ -131,7 +139,10 @@ export function rainGlass(signal,random){
           }
         }
         float roomGlow=smoothstep(3.,10.,length(vViewPosition));
-        outgoingLight+=sillGlow*roomGlow*(.58+.75*paneUV.y+.58*wet);
+        vec2 lampOffset=paneUV.xy-vec2(.18+.64*paneUV.z,.62);
+        float shade=1.-smoothstep(.0,.18,rim);
+        float glow=1./(1.+6.*dot(lampOffset,lampOffset));
+        outgoingLight+=sillGlow*roomGlow*(.29+.32*paneUV.y+1.35*glow+.58*wet)*(1.-.55*shade);
         outgoingLight+=vec3(.42,.61,.79)*(sparkle*(.95+glassFlash)+glassFlash*.17);
         #include <opaque_fragment>
       `);

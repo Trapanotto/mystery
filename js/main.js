@@ -1,3 +1,4 @@
+import {mapTouch} from './mapTouch.js';
 import {touchControls,touchGuide} from './touch.js';
 import {configureAssets,firstFrame,resolveArrival} from './mobileAssets.js';
 import {facingTownSign} from './enamel.js';
@@ -22,7 +23,7 @@ import {weatherFront} from './weatherFront.js';
 import {drawFloor,planHouse,floorPick} from './floorplan.js';
 import {trail} from './trail.js';
 import {plan,guidance,search} from './route.js';
-import {destinations,heading,mapPick} from './navigation.js';
+import {destinations,heading,mapPick,grid} from './navigation.js';
 import {answerLight,lightNote} from './answerLight.js';
 import {windowSignal,windowNote} from './windowSignal.js';
 import {floodClock,floodScene,floodHint,floodFinding} from './flood.js';
@@ -63,7 +64,9 @@ manager.onProgress=(_,done,total)=>{
   bar.value=done;
   stage.textContent='Gelände und Gebäude · '+done+' / '+total;
 };
-const renderer=new T.WebGLRenderer({antialias:false,powerPreference:'high-performance'});
+// The canvas only receives the final full-screen lens pass. The scene,
+// shadows and aircraft reflection have their own depth attachments.
+const renderer=new T.WebGLRenderer({antialias:false,depth:false,powerPreference:'high-performance'});
 document.body.prepend(renderer.domElement);
 const meter=frameMeter(renderer,get('frameStats'),get('meterToggle'));
 const scene=new T.Scene(), camera=new T.PerspectiveCamera(60,1,.06,550);
@@ -122,7 +125,7 @@ function followShadows(x,z){
 }
 moon.shadow.autoUpdate=false;moon.shadow.needsUpdate=true;
 configureAssets(manager,config.lean);
-const world=buildWorld(scene),audio=createAudioSystem();
+const world=buildWorld(scene),audio=createAudioSystem(config.lean);
 const visitor=encounter(scene,world.signal,audio,camera,aircraft(renderer,scene,camera,world.signal));
 const torch=new T.SpotLight(0xffefd5,48,29,.43,.68,1.55);
 torch.position.set(.22,-.18,0);torch.target.position.set(0,-1,-9);
@@ -214,16 +217,19 @@ let reroute=null,retryAfter=0,failedAt=null;
 let waypoint=null,points=[],route=null,guide=null,guideX,guideZ;
 let floorView=false;
 const floorButton=get('floorView');
+const paperWidth=map.width;
+if(config.lean)map.width=0;
+const {reset:resetPaper,setLocation,fit:fitRoute}=mapTouch(map,get('mapZoom'));
 function redrawMap(){
   const house=planHouse(world,player,waypoint);
   if(!house)floorView=false;
   floorButton.hidden=!house;
-  floorButton.textContent=floorView?'Ort · B':'Haus · B';
+  floorButton.textContent=touch.enabled?(floorView?'Ortskarte':'Grundriss'):(floorView?'Ort · B':'Haus · B');
   floorButton.setAttribute('aria-pressed',String(floorView));
-  if(floorView)drawFloor(map,world,house,player,feet,yaw,waypoint,route);
-  else drawMap(map,world,player,yaw,log,tracking,waypoint,route);
+  setLocation(floorView?drawFloor(map,world,house,player,feet,yaw,waypoint,route,touch.enabled)
+    :drawMap(map,world,player,yaw,log,tracking,waypoint,route,touch.enabled));
 }
-floorButton.onclick=()=>{floorView=!floorView;redrawMap()};
+floorButton.onclick=()=>{resetPaper();floorView=!floorView;redrawMap()};
 function mapPoints(){
   return [...destinations(world,log),...(log.lit&&!album.glass?[glassPoint]:[]),...(log.order&&!log.lit?[relayPoint]:[]),...(files.found.size?[busPoint]:[]),...(nextPassenger()?[nextPassenger()]:[]),...(bus.line.recorded&&!bus.line.traced?[railPoint]:[]),...(bus.line.traced&&!bus.line.stamped?[punchPoint]:[]),...negatives.filter(n=>!album.negative(n.id))];
 }
@@ -231,20 +237,33 @@ function refreshMap(){
   points=mapPoints();
   if(waypoint?.id==='pin')points.push(waypoint);
   if(waypoint&&!points.some(p=>p.id===waypoint.id))waypoint=null;
+  route=waypoint?plan(world,{x:player.x,y:feet,z:player.z},waypoint):null;
+  guide=null;guideX=guideZ=Infinity;
+  reroute=null;retryAfter=0;failedAt=null;
+  // Checkpoint and story pins need navigation immediately. Wait for an
+  // open map before allocating its canvas and building the picker.
+  if(map.hidden)return;
+  if(!map.width)map.width=paperWidth;
   picker.replaceChildren(new Option('Wegpunkt wählen',''),...points.map(p=>
     new Option(p.title+' · '+Math.round(Math.hypot(p.x-player.x,p.z-player.z))+' m',p.id)));
   picker.value=waypoint?.id??'';
   get('clearPin').disabled=!waypoint;
-  route=waypoint?plan(world,{x:player.x,y:feet,z:player.z},waypoint):null;
-  guide=null;guideX=guideZ=Infinity;
-  reroute=null;retryAfter=0;failedAt=null;
   redrawMap();
 }
 function pin(point){
   waypoint=point;
   refreshMap();
 }
-picker.onchange=()=>pin(points.find(p=>p.id===picker.value)??null);
+picker.onchange=()=>{
+  const destination=points.find(p=>p.id===picker.value)??null;
+  if(touch.enabled&&destination)floorView=false;
+  pin(destination);
+  if(touch.enabled&&waypoint){
+    fitRoute([player,...(route??[]),waypoint].map(p=>({
+      x:(grid.x+p.x*grid.scale)/map.width,y:(grid.y+p.z*grid.scale)/map.height
+    })));
+  }
+};
 get('clearPin').onclick=()=>pin(null);
 map.onclick=e=>{
   const rect=map.getBoundingClientRect();
@@ -280,9 +299,11 @@ function updateBearing(){
   }
 }
 function closeMap(){
+  resetPaper();
   updateBearing();
   floorView=false;
   map.hidden=get('mapTools').hidden=true;
+  if(config.lean)map.width=0;
   resume();
 }
 get('returnMap').onclick=closeMap;
@@ -395,7 +416,12 @@ function openJournal(event){
     if(log.hasEcho(e)){
       const view=document.createElement('details'),toggle=document.createElement('summary');
       toggle.textContent='Fundstück ansehen';
-      view.append(toggle,documentSheet(e));
+      view.append(toggle);
+      view.ontoggle=()=>{
+        if(!view.open)return;
+        view.append(documentSheet(e));
+        view.ontoggle=null;
+      };
       const entry=document.createElement('div');
       entry.append(note,view);
       return entry;
@@ -409,11 +435,12 @@ function openJournal(event){
   get('glassNote').hidden=!log.lit;
   get('glassNote').textContent=album.glass?glassNote(log.order):glassHint;
   if(log.lit)receipt.append(' '+get('glassNote').textContent);
-  contactSheet(album,get('series'));
-  if(!album.entries.length)get('series').open=true;
-  showArchive(album,get('archive'));
   get('saved').textContent=log.volatile?'Speichern nicht verfügbar':'Hinweise lokal gespeichert';
-  pages.prepare(mapPoints(),log,tracking);
+  pages.prepare(mapPoints(),log,tracking,()=>{
+    contactSheet(album,get('series'));
+    if(!album.entries.length)get('series').open=true;
+    showArchive(album,get('archive'));
+  });
   if(world.clues[0].found)guidebook.journal();
   journal.showModal();
   journal.querySelector('[role=tab][aria-selected="true"]').focus();
@@ -676,6 +703,7 @@ get('returnStart').onclick=()=>{
   if(waypoint)refreshMap();
   saveLocation();resume();toast('Zurück am Werk · Hinweise behalten');
 };
+const movement=new T.Vector3(),verticalAxis=new T.Vector3(0,1,0);
 function walk(nx,nz){
   const next=world.move(player.x,player.z,nx,nz,feet);
   if(next===null)return;
@@ -699,10 +727,13 @@ function frame(now){
     if(aim.wait||waypoint&&route&&!guide&&keys.has('KeyQ'))forward=0;
   }
   const sprint=touch.sprint||down('ShiftLeft')||down('ShiftRight');
-  const v=new T.Vector3(down('KeyD')-down('KeyA')+touch.x,0,down('KeyS')-forward)
-    .clampLength(0,1).applyAxisAngle(new T.Vector3(0,1,0),yaw).multiplyScalar(dt*(sprint?6:3));
-  walk(player.x+v.x,player.z);
-  walk(player.x,player.z+v.z);
+  const lateral=down('KeyD')-down('KeyA')+touch.x,backward=down('KeyS')-forward;
+  if(lateral||backward){
+    movement.set(lateral,0,backward).clampLength(0,1).applyAxisAngle(verticalAxis,yaw)
+      .multiplyScalar(dt*(sprint?6:3));
+    if(movement.x)walk(player.x+movement.x,player.z);
+    if(movement.z)walk(player.x,player.z+movement.z);
+  }
   const {x,z}=player;
 
   if(waypoint&&waypoint.id!=='pin'&&!waypoint.id.startsWith('main')&&
@@ -732,7 +763,8 @@ function frame(now){
       filmView=double.update(room,player,yaw,pitch,0,true);
     }
   }
-  film.hidden=!filmView?.opacity||!film.width;
+  const hideFilm=!filmView?.opacity||!film.width;
+  if(film.hidden!==hideFilm)film.hidden=hideFilm;
   if(!film.hidden)film.style.opacity=filmView.opacity;
   if(nearest!==world.clues[3])tape.stop();
   const side=tape.tick(dt);
@@ -807,7 +839,8 @@ function frame(now){
   const rear=bus.focus(camera,lens.active&&!inside&&!scan);
   const guideShot=rear??(lens.active&&!inside&&!scan?shotGuide(camera,album):null);
   finder.classList.toggle('atGlass',!!rear);
-  finder.hidden=!guideShot&&(!scan||!!album.sighting);
+  const hideFinder=!guideShot&&(!scan||!!album.sighting);
+  if(finder.hidden!==hideFinder)finder.hidden=hideFinder;
   if(!finder.hidden){
     let cue=guideShot?.text||direction||'[P] Flugkörper fotografieren';
     if(touch.enabled)cue=cue.replace('[P]','Foto ·');

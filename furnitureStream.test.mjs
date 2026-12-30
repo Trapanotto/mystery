@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import * as T from './vendor/three.js';
 import {layout} from './js/layout.js';
 import {placements} from './js/furniture.js';
-import {prepareSlot,streamSlot} from './js/furnitureStream.js';
+import {fittingBatches,prepareSlot,requestFurniture,streamSlot} from './js/furnitureStream.js';
 import {contactShadows} from './js/contacts.js';
 
 const slots=placements(layout());
@@ -42,4 +42,61 @@ for(const name of ['radio','library','photo','stove','clockmaker','reading']){
   cache.delete(slot.items[table].asset);
   tick(3);assert.ok(!paper.parent&&!slot.models[2]?.visible);
   load(table);tick(3);assert.equal(paper.parent,slot.group);
+}
+
+for(const slot of slots)for(const [i,range] of slot.ranges.entries()){
+  slot.distance=slot.range+5;
+  assert.ok(requestFurniture(slot,i,false));
+  if(range+4<slot.distance)assert.ok(!requestFurniture(slot,i,true));
+  slot.distance=Math.min(slot.range+5,range+4);
+  assert.ok(requestFurniture(slot,i,true));
+  const support=slot.supports[i];
+  if(support>=0)assert.ok(requestFurniture(slot,support,true));
+  slot.distance=range;
+  assert.ok(requestFurniture(slot,i,true));
+}
+
+// A scaled clone keeps its local and world matrices when hidden. Re-entry
+// must place a fresh clone correctly without freezing the shared template.
+{
+  const slot=placements(layout()).find(s=>s.name==='radio');
+  prepareSlot(slot);
+  const scene=new T.Scene(),template=new T.Group(),child=new T.Object3D();
+  child.position.set(.3,.1,-.2);template.add(child);
+  const cache=new Map([[slot.items[0].asset,{template}]]);
+  let previous;
+  for(const distance of [2,24,2]){
+    slot.distance=distance;
+    streamSlot(slot,cache,scene,()=>{});
+    if(distance===24){assert.equal(slot.group,null);continue}
+    const model=slot.models[0];
+    assert.notEqual(model,previous);
+    previous=model;
+    const reference=template.clone();
+    reference.position.copy(model.position);
+    reference.scale.copy(model.scale);
+    reference.quaternion.copy(model.quaternion);
+    slot.group.add(reference);
+    scene.updateMatrixWorld(true);
+    assert.deepEqual(model.children[0].matrixWorld,reference.children[0].matrixWorld);
+    assert(!model.matrixAutoUpdate&&!model.children[0].matrixWorldAutoUpdate);
+    assert(template.matrixAutoUpdate&&child.matrixWorldAutoUpdate);
+  }
+}
+
+{
+  const base=new T.Mesh(new T.BoxGeometry(),new T.MeshStandardMaterial());
+  const shifted=base.clone(),turned=base.clone(),glass=base.clone(),other=base.clone();
+  shifted.position.x=1;
+  turned.rotation.y=.2;
+  glass.material=new T.MeshStandardMaterial({transparent:true});
+  other.geometry=base.geometry.clone().deleteAttribute('uv');
+  const secondGlass=glass.clone();
+  const parts=[base,shifted,turned,glass,secondGlass,other];
+  for(const mesh of parts)mesh.updateMatrixWorld();
+  assert.deepEqual([...fittingBatches(parts)],[[base,shifted],[turned],[glass],[secondGlass],[other]]);
+  assert.equal(fittingBatches([base,turned]),null);
+  shifted.scale.x=-1;
+  shifted.updateMatrixWorld();
+  assert.equal(fittingBatches(parts),null);
 }

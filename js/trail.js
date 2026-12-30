@@ -10,12 +10,28 @@ export function trail(scene,world){
   const material=new T.MeshBasicMaterial({color:0xffdb95,transparent:true,opacity:.82,
     side:T.DoubleSide,depthWrite:false,toneMapped:false});
   material.forceSinglePass=true;
+  // The eight arrows pulse continuously but only move at route boundaries.
+  const phase={value:0};
+  material.onBeforeCompile=shader=>{
+    shader.uniforms.trailPhase=phase;
+    shader.vertexShader='uniform float trailPhase;\n'+shader.vertexShader.replace(
+      '#include <begin_vertex>',`#include <begin_vertex>
+       transformed *= .8 + .2*cos(trailPhase + float(gl_InstanceID)*1.8);`);
+  };
+  let previousPath,previousIndex;
   const marks=new T.InstancedMesh(geometry,material,8),pose=new T.Object3D();
+  marks.instanceMatrix.setUsage(T.DynamicDrawUsage);
   marks.frustumCulled=false;marks.visible=false;
   scene.add(marks);
   return function update(path,step,time){
     marks.visible=false;
     if(!step||step.left<.45)return;
+    phase.value=((step.nearest+1)*.9-time*4)%(2*Math.PI);
+    if(previousPath===path&&previousIndex===step.nearest){
+      marks.visible=marks.count>0;
+      return;
+    }
+    previousPath=path;previousIndex=step.nearest;
     marks.count=0;
     for(let i=step.nearest+1;i<path.length&&marks.count<8;i+=2){
       const p=path[i],prev=path[i-1];
@@ -25,7 +41,6 @@ export function trail(scene,world){
       const stairs=world.onFlight(room,p.x,p.z);
       pose.position.set(stairs?room.stairX:p.x,p.y+(stairs?.29:.14),p.z);
       pose.rotation.set(Math.atan2(p.y-prev.y,Math.hypot(dx,dz)),Math.atan2(-dx,-dz),0,'YXZ');
-      pose.scale.setScalar(.8+.2*Math.cos(i*.9-time*4));
       pose.updateMatrix();
       marks.setMatrixAt(marks.count++,pose.matrix);
     }

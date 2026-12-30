@@ -1,6 +1,6 @@
 import * as T from '../vendor/three.js';
 import {ground,roadX,randomSource} from './terrain.js';
-import {createGlowSpriteTexture} from './textures.js';
+import {sharedGlow} from './textures.js';
 
 export const passengers=[-25,-9,7].map((z,i)=>({
   id:'passenger'+i,title:['Der Fahrer','Die Frau mit der Uhr','Der letzte Fahrgast'][i],
@@ -84,12 +84,12 @@ function apparition(index){
   });
   const body=new T.Points(geometry,material),group=new T.Group();
   const glow=new T.Mesh(new T.PlaneGeometry(1.9,2.5).rotateX(-Math.PI/2),
-    new T.MeshBasicMaterial({map:createGlowSpriteTexture(),transparent:true,depthWrite:false,color:0x57dfff,blending:T.AdditiveBlending}));
+    new T.MeshBasicMaterial({map:sharedGlow(),transparent:true,depthWrite:false,color:0x57dfff,blending:T.AdditiveBlending}));
   group.add(body,glow);
   return {group,index,dispose(){
     group.removeFromParent();
     geometry.dispose();material.dispose();
-    glow.geometry.dispose();glow.material.map.dispose();glow.material.dispose();
+    glow.geometry.dispose();glow.material.dispose();
   },update(t,value,screen){
     material.uniforms.clock.value=t;
     material.uniforms.opacity.value=value;

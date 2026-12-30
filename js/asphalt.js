@@ -11,11 +11,44 @@ export function roadLift(r,z){
   return .032+crown-rut-edge-end;
 }
 
+// Accumulate face contributions at full precision, then pack the finished
+// unit vectors for the two static ground meshes. WebGL normalizes on read.
+export function finishGroundNormals(geometry){
+  geometry.computeVertexNormals();
+  const source=geometry.attributes.normal.array;
+  const packed=new T.Int16BufferAttribute(source.length,3,true);
+  for(let i=0;i<source.length;i++)packed.array[i]=Math.round(source[i]*32767);
+  geometry.setAttribute('normal',packed);
+}
+
+// Both surfaces overwrite every vertex. Allocate the final buffers directly
+// and retain the PlaneGeometry diagonal used for forest height interpolation.
+export function groundGrid(widthSegments,heightSegments){
+  const geometry=new T.BufferGeometry();
+  const stride=widthSegments+1,count=stride*(heightSegments+1);
+  geometry.parameters={widthSegments,heightSegments};
+  const Index=count>65535?Uint32Array:Uint16Array;
+  const indices=new Index(6*widthSegments*heightSegments);
+  let k=0;
+  for(let row=0;row<heightSegments;row++){
+    for(let col=0;col<widthSegments;col++){
+      const a=row*stride+col,b=a+stride;
+      indices[k++]=a;indices[k++]=b;indices[k++]=a+1;
+      indices[k++]=b;indices[k++]=b+1;indices[k++]=a+1;
+    }
+  }
+  geometry.setIndex(new T.BufferAttribute(indices,1));
+  geometry.setAttribute('position',new T.Float32BufferAttribute(3*count,3));
+  geometry.setAttribute('uv',new T.Float32BufferAttribute(2*count,2));
+  return geometry;
+}
+
 export function asphalt(roadX,ground){
-  const geometry=new T.PlaneGeometry(6.8,110,offsets.length-1,280);
+  const rows=280,geometry=groundGrid(offsets.length-1,rows);
   const {position,uv}=geometry.attributes;
   for(let i=0;i<position.count;i++){
-    const z=-15-position.getY(i),offset=offsets[i%offsets.length];
+    const row=Math.floor(i/offsets.length);
+    const z=-15+Math.fround(row*(110/rows)-55),offset=offsets[i%offsets.length];
     const side=Math.sign(offset),r=Math.abs(offset);
     const decay=T.MathUtils.smoothstep(r,2.48,3.4);
     const ragged=.112*Math.sin(1.83*z+side)+.061*Math.sin(5.7*z-2*side)+.055*Math.cos(z*.61);
@@ -24,7 +57,7 @@ export function asphalt(roadX,ground){
     position.setXYZ(i,x,ground(x,z)+lift,z);
     uv.setXY(i,u/5,z/5);
   }
-  geometry.computeVertexNormals();
+  finishGroundNormals(geometry);
   return geometry;
 }
 

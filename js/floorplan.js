@@ -28,7 +28,7 @@ export function floorPick(room,x,y){
   }
 }
 
-export function drawFloor(canvas,world,room,player,feet,yaw,point,route){
+export function drawFloor(canvas,world,room,player,feet,yaw,point,route,touch=false){
   const c=canvas.getContext('2d');
   function text(value,x,y,font='22px monospace',color=ink){
     c.fillStyle=color;c.font=font;c.fillText(value,x,y);
@@ -112,9 +112,13 @@ export function drawFloor(canvas,world,room,player,feet,yaw,point,route){
   text(inside?'▲ Du bist im '+layers[current].title:'Standort außerhalb des Hauses',36,694,'bold 22px monospace',red);
   text('■ Möbel',36,740);
   if(layers.length>1)text('↕ Treppe',210,740);
-  text(point&&world.indoor(point.x,point.z)===room?(route?'◯ '+point.title:'Kein Fußweg gefunden'):'Klick setzt eine Marke',410,740,'bold 21px monospace',purple);
+  text(point&&world.indoor(point.x,point.z)===room?(route?'◯ '+point.title:'Kein Fußweg gefunden'):'Ort für Marke wählen',410,740,'bold 21px monospace',purple);
   c.fillStyle=ink;c.fillRect(36,785,728,2);
-  text('B · Ortskarte',36,837);text('M · Zurück',625,837);
+  if(touch)text('Zwei Finger zum Zoomen · Tippen setzt eine Marke',36,837);
+  else{text('B · Ortskarte',36,837);text('M · Zurück',625,837)}
   c.restore();
   canvas.setAttribute('aria-label',title+'. '+layers.map(f=>f.title).join(', ')+(inside?'. Standort im '+layers[current].title:''));
+  if(!inside)return null;
+  const f=layers[current];
+  return {x:(f.x+(player.x-room.x)*f.scale)/canvas.width,y:(f.y+(player.z-room.z)*f.scale)/canvas.height};
 }

@@ -69,10 +69,11 @@ export function findNotice(room,player,yaw,pitch){
   if(dz>0&&d<2.15&&facing>d*.86)return room.id;
 }
 
-function sheet(id){
-  const canvas=document.createElement('canvas');
-  canvas.width=384;canvas.height=512;
+function paintSheet(canvas,id){
+  // Allocate on first entry. The opaque paper covers the previous notice.
+  if(canvas.width!==384){canvas.width=384;canvas.height=512}
   const c=canvas.getContext('2d'),[title,items,note]=notices[id];
+  c.save();
   let seed=4417+id;
   const rnd=()=>((seed=seed*16807%2147483647)/2147483647);
   const paper=c.createLinearGradient(0,0,55,512);
@@ -101,7 +102,7 @@ function sheet(id){
   for(const [x,y,r,color] of [[193,18,11,'#3b2418a8'],[192,14,8,'#241c19'],[190,11,4,'#a98a68']]){
     c.fillStyle=color;c.beginPath();c.arc(x,y,r,0,Math.PI*2);c.fill();
   }
-  return canvas;
+  c.restore();
 }
 
 // Reuse one curved sheet. Only the inner face of the entrance is readable.
@@ -120,7 +121,7 @@ export function doorNotices(scene,illuminate){
     mesh.visible=room?.id!==undefined;
     if(!mesh.visible||room===last)return;
     last=room;
-    map.image=sheet(room.id);map.needsUpdate=true;
+    paintSheet(map.image,room.id);map.needsUpdate=true;
     mesh.position.copy(locationFor(room));mesh.rotation.set(0,Math.PI,(room.id%5-2)*.025,'YXZ');
   };
 }

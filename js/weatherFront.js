@@ -20,28 +20,28 @@ export function impactHeight(x,z,indoor){
 
 export function weatherFront(scene,world){
   const random=randomSource(),count=2200;
-  const positions=new Float32Array(count*6),tips=new Float32Array(count*2);
-  for(let i=0;i<count;i++){
-    const base=[20*random(),20*random(),20*random()];
-    positions.set(base,i*6);positions.set(base,i*6+3);
-    tips[2*i+1]=1;
-  }
-  const lines=new T.BufferGeometry();
-  lines.setAttribute('position',new T.BufferAttribute(positions,3));
-  lines.setAttribute('tip',new T.BufferAttribute(tips,1));
+  // One shared line, one origin per drop. Its two endpoints differ only
+  // by the fraction of the wind and gravity displacement in the shader.
+  const origins=new Float32Array(count*3);
+  for(let i=0;i<origins.length;i++)origins[i]=20*random();
+  const lines=new T.InstancedBufferGeometry();
+  lines.setAttribute('position',new T.Float32BufferAttribute([0,0,0,0,1,0],3));
+  lines.setAttribute('origin',new T.InstancedBufferAttribute(origins,3));
+  lines.instanceCount=count;
   const uniforms={time:{value:0},wind:{value:0},drift:{value:0},shower:{value:0},
     scanPower:world.signal.power,craftPosition:world.signal.position};
   const base={uniforms,transparent:true,depthWrite:false};
   const rain=new T.LineSegments(lines,new T.ShaderMaterial({
     ...base,
     vertexShader:`uniform float time,wind,drift,shower,scanPower;
-      uniform vec3 craftPosition;attribute float tip;
+      uniform vec3 craftPosition;attribute vec3 origin;
       varying vec4 tint;
       void main(){
-        float seed=fract(position.x*.72+position.z*.93);
+        float tip=position.y;
+        float seed=fract(origin.x*.72+origin.z*.93);
         float speed=10.+seed*5.;
         vec3 fall=vec3(drift,-time*speed,.43*time);
-        vec3 delta=mod(position+fall-cameraPosition+10.,20.)-10.;
+        vec3 delta=mod(origin+fall-cameraPosition+10.,20.)-10.;
         vec3 p=cameraPosition+delta-tip*vec3(wind,-speed,.43)*(.009+.008*seed);
         vec3 offset=craftPosition-p;
         float spread=max(.1,.65+.24*offset.y);
@@ -112,7 +112,7 @@ export function weatherFront(scene,world){
     if(!visible)return front;
     for(const key of ['shower','drift','wind'])uniforms[key].value=front[key];
     uniforms.time.value=t;
-    lines.setDrawRange(0,2*Math.floor((quality==='speed'?950:count)*(.38+.62*front.shower)));
+    lines.instanceCount=Math.floor((quality==='speed'?950:count)*(.38+.62*front.shower));
     const x=Math.floor(player.x),z=Math.floor(player.z);
     if(!spray.visible||x===lastX&&z===lastZ)return front;
     const oldX=lastX*2,oldZ=lastZ*2;

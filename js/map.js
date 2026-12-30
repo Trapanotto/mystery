@@ -5,7 +5,7 @@ import {roadX} from './terrain.js';
 import {grid,labels} from './navigation.js';
 const ink='#233e42',paper='#eee6d1',accent='#a33d23',done='#236958';
 
-export function drawMap(canvas,world,player,yaw,log,tracking,point=null,route=null){
+export function drawMap(canvas,world,player,yaw,log,tracking,point=null,route=null,touch=false){
   const c=canvas.getContext('2d');
   const next=tracking?-1:log.target();
   const {x:x0,y:y0,scale:k}=grid;
@@ -26,7 +26,7 @@ export function drawMap(canvas,world,player,yaw,log,tracking,point=null,route=nu
   }
   c.fillStyle=paper;c.fillRect(0,0,800,880);
   text('Altgrund',34,62,'bold 46px Georgia');
-  text(point?Math.round(route?.[0].left??Math.hypot(point.x-player.x,point.z-player.z))+' m · '+point.title:'Klick setzt eine Marke',360,56,'bold 20px monospace',point?'#66327c':ink);
+  text(point?Math.round(route?.[0].left??Math.hypot(point.x-player.x,point.z-player.z))+' m · '+point.title:'Ort für Marke wählen',360,56,'bold 20px monospace',point?'#66327c':ink);
   line(34,85,766,85,ink,3);
   c.save();c.beginPath();c.rect(34,108,430,660);c.clip();
   c.fillStyle='#d4d6be';c.fillRect(34,108,430,660);
@@ -110,6 +110,7 @@ export function drawMap(canvas,world,player,yaw,log,tracking,point=null,route=nu
   line(34,791,766,791,ink,2);
   const goal=tracking?'Beobachte den Himmel über dem See':log.objective();
   text(goal,34,839,'bold 23px Georgia',accent);
-  text('M · Zurück',632,839,'20px monospace');
+  if(!touch)text('M · Zurück',632,839,'20px monospace');
   canvas.setAttribute('aria-label',goal+'. '+trailLabel+' '+world.clues.map(({x,z},i)=>labels[i]+' '+Math.round(Math.hypot(x-player.x,z-player.z))+' m').join(', '));
+  return {x:(x0+player.x*k)/canvas.width,y:(y0+player.z*k)/canvas.height};
 }

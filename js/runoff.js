@@ -2,10 +2,10 @@ import * as T from '../vendor/three.js';
 import {ground,randomSource} from './terrain.js';
 
 // Interpolate the actual two triangles in a one-metre lakebed cell.
-export function surfaceY(x,z){
+export function surfaceY(x,z,height=ground){
   const a=Math.floor(x),b=Math.floor(z),u=x-a,v=z-b;
-  const y=u+v<1?ground(a,b)*(1-u-v)+ground(a+1,b)*u+ground(a,b+1)*v:
-    ground(a+1,b+1)*(u+v-1)+ground(a+1,b)*(1-v)+ground(a,b+1)*(1-u);
+  const y=u+v<1?height(a,b)*(1-u-v)+height(a+1,b)*u+height(a,b+1)*v:
+    height(a+1,b+1)*(u+v-1)+height(a+1,b)*(1-v)+height(a,b+1)*(1-u);
   return Math.max(-6.13,y);
 }
 
@@ -29,57 +29,70 @@ export function drains(houses){
 
 export function runoff(scene,houses,uniforms){
   const outlets=drains(houses),random=randomSource();
-  const pos=[],uv=[],index=[],drops=[],seeds=[];
-  const n=8,steps=12;
-  const streamStarts=[],sprayStarts=[];
-  for(const {at,hit,side,duration} of outlets){
-    streamStarts.push(index.length);
-    sprayStarts.push(drops.length/3);
+  const index=[];
+  const n=8,steps=12,grid=10,dropsPerOutlet=72;
+  const streamStride=n*(steps+1)+(grid+1)**2;
+
+  const pos=new Float32Array(outlets.length*streamStride*3),uv=new Float32Array(pos.length);
+  let cursor=0;
+  function vertex(x,y,z,u,v,w){
+    pos[cursor]=x;uv[cursor++]=u;
+    pos[cursor]=y;uv[cursor++]=v;
+    pos[cursor]=z;uv[cursor++]=w;
+  }
+  for(const {at,hit,duration} of outlets){
+    const first=cursor===0;
     const phase=random()*30;
     for(let j=0;j<=steps;j++){
       const t=duration*j/steps,p=at(t),tangent=at(t+.001).sub(p).normalize();
+      const r=.044*Math.pow(1+t*9,-.45);
       for(let i=0;i<n;i++){
-        const angle=i*2*Math.PI/n,k=pos.length/3;
-        const r=.044*Math.pow(1+t*9,-.45);
+        const angle=i*2*Math.PI/n,k=cursor/3;
         const a=r*Math.cos(angle);
-        pos.push(p.x-tangent.y*a,p.y+tangent.x*a,p.z+r*Math.sin(angle));
-        uv.push(t,angle,phase);
-        if(j<steps){
+        vertex(p.x-tangent.y*a,p.y+tangent.x*a,p.z+r*Math.sin(angle),t,angle,phase);
+        if(first&&j<steps){
           const next=i===n-1?k-n+1:k+1;
           index.push(k,next,k+n,next,next+n,k+n);
         }
       }
     }
     // Conform the ripple patch to the sloping mud and the water plane.
-    const grid=10;
+    // A one-metre patch spans at most four cells. Sample each corner
+    // once, then interpolate the same two triangles as the lakebed.
+    const baseX=Math.floor(hit.x-.5),baseZ=Math.floor(hit.z-.5);
+    const heights=new Float64Array(9);
+    for(let k=0;k<9;k++)heights[k]=ground(baseX+k%3,baseZ+Math.floor(k/3));
+    const height=(x,z)=>heights[(z-baseZ)*3+x-baseX];
     for(let j=0;j<=grid;j++)for(let i=0;i<=grid;i++){
-      const k=pos.length/3,u=i/grid-.5,v=j/grid-.5;
+      const k=cursor/3,u=i/grid-.5,v=j/grid-.5;
       const x=hit.x+u,z=hit.z+v;
-      pos.push(x,surfaceY(x,z)+.009,z);
-      uv.push(-1,u,v);
-      if(i<grid&&j<grid)index.push(k,k+1,k+grid+1,k+1,k+grid+2,k+grid+1);
+      vertex(x,surfaceY(x,z,height)+.009,z,-1,u,v);
+      if(first&&i<grid&&j<grid)index.push(k,k+1,k+grid+1,k+1,k+grid+2,k+grid+1);
     }
-    for(let j=0;j<72;j++){
-      drops.push(hit.x,hit.y,hit.z);
-      seeds.push(random(),random(),random()*6.28,side);
-    }
+    // Preserve each subsequent outlet's phase without storing its foam.
+    for(let j=0;j<dropsPerOutlet*3;j++)random();
   }
-  streamStarts.push(index.length);
-  sprayStarts.push(drops.length/3);
-  const batch=(points,positions,data,vertexShader,fragmentShader)=>{
-    const geo=new T.BufferGeometry();
-    geo.setAttribute('position',new T.Float32BufferAttribute(positions,3));
-    geo.setAttribute('seed',new T.Float32BufferAttribute(data,points?4:3));
-    geo.setIndex(points?Array.from({length:drops.length/3},(_,i)=>i):index);
+
+  function buffers(geo,positions,data,points){
+    geo.setAttribute('position',new T.BufferAttribute(positions,3));
+    geo.setAttribute('seed',new T.BufferAttribute(data,points?4:3));
+    const stride=points?dropsPerOutlet:index.length;
+    geo.setIndex(new T.BufferAttribute(new Uint16Array(outlets.length*stride),1));
     geo.index.setUsage(T.DynamicDrawUsage);
+  }
+  const batch=(points,vertexShader,fragmentShader)=>{
+    const geo=new T.BufferGeometry();
+    if(!points)buffers(geo,pos,uv,false);
+    geo.setDrawRange(0,0);
     const mat=new T.ShaderMaterial({uniforms,vertexShader,fragmentShader,transparent:true,
       side:T.DoubleSide,depthWrite:false,blending:points?T.AdditiveBlending:T.NormalBlending});
     mat.forceSinglePass=true;
     const obj=points?new T.Points(geo,mat):new T.Mesh(geo,mat);
     obj.name=points?'Gischt':'Fallrohre';
+    obj.visible=false;
     scene.add(obj);return obj;
   };
-  const jets=batch(false,pos,uv,`
+  const jets=batch(false,`
     uniform float time,shower;
     attribute vec3 seed;
     varying vec2 flow,rim;
@@ -107,7 +120,7 @@ export function runoff(scene,houses,uniforms){
       vec3 water=mix(vec3(.026,.066,.086),vec3(.55,.82,1.),pow(max(flow.x,0.),3.));
       gl_FragColor=vec4(water,flow.y);
     }`);
-  const foam=batch(true,drops,seeds,`
+  const foam=batch(true,`
     uniform float time,shower,wind;
     attribute vec4 seed;
     varying float alpha;
@@ -129,8 +142,10 @@ export function runoff(scene,houses,uniforms){
     }`);
   // Keep both vertex buffers immutable. Compact only the visible index
   // ranges, preserving draw order and updating the GPU only at transitions.
-  function selection(obj,starts){
-    const geo=obj.geometry,attribute=geo.index,original=attribute.array.slice();
+  // Every outlet has the same topology. Expand only visible copies of
+  // the first outlet instead of retaining an entire second index buffer.
+  function selection(obj,pattern,vertices){
+    const geo=obj.geometry,attribute=geo.index;
     const active=new Uint8Array(outlets.length);
     return (enabled,radius)=>{
       obj.visible=enabled;
@@ -143,9 +158,8 @@ export function runoff(scene,houses,uniforms){
       if(!changed)return;
       let count=0;
       for(let i=0;i<active.length;i++)if(active[i]){
-        const start=starts[i],end=starts[i+1];
-        attribute.array.set(original.subarray(start,end),count);
-        count+=end-start;
+        const offset=i*vertices;
+        for(let j=0;j<pattern.length;j++)attribute.array[count++]=pattern[j]+offset;
       }
       geo.setDrawRange(0,count);
       attribute.clearUpdateRanges();
@@ -154,7 +168,24 @@ export function runoff(scene,houses,uniforms){
     };
   }
   const distances=new Float64Array(outlets.length);
-  const streams=selection(jets,streamStarts),spray=selection(foam,sprayStarts);
+  const streams=selection(jets,new Uint16Array(index),streamStride);
+  // The lean profile never displays foam. Keep the scene order stable
+  // and allocate the particle buffers only on first approach in full detail.
+  let spray;
+  function prepareFoam(){
+    const rand=randomSource(),count=outlets.length*dropsPerOutlet;
+    const drops=new Float32Array(count*3),seeds=new Float32Array(count*4);
+    let p=0,s=0;
+    for(const {hit,side} of outlets){
+      rand(); // stream phase
+      for(let j=0;j<dropsPerOutlet;j++){
+        drops[p++]=hit.x;drops[p++]=hit.y;drops[p++]=hit.z;
+        seeds[s++]=rand();seeds[s++]=rand();seeds[s++]=rand()*6.28;seeds[s++]=side;
+      }
+    }
+    buffers(foam.geometry,drops,seeds,true);
+    return selection(foam,Uint16Array.from({length:dropsPerOutlet},(_,i)=>i),dropsPerOutlet);
+  }
   return (player,visible,quality)=>{
     let nearest=null,distance=19**2;
     if(visible)for(let i=0;i<outlets.length;i++){
@@ -165,7 +196,9 @@ export function runoff(scene,houses,uniforms){
     }
     // Include a metre beyond each fade for ring edges and drifting drops.
     streams(!!nearest,20);
-    spray(distance<144&&quality!=='speed',13);
+    const showFoam=distance<144&&quality!=='speed';
+    if(showFoam)spray??=prepareFoam();
+    spray?.(showFoam,13);
     return distance<36?nearest:null;
   };
 }

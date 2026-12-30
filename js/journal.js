@@ -11,14 +11,17 @@ export function journalRoutes(log,tracking){
 export function journalTabs(dialog,go){
   const tabs=[...dialog.querySelectorAll('[role=tab]')];
   const pages=[...dialog.querySelectorAll('[role=tabpanel]')];
-  let active=0;
-  function select(index,focus=true){
+  let active=0,loadPhotos;
+  function select(index,focus=true,opening=false){
     active=index;
     tabs.forEach((tab,i)=>{
       tab.tabIndex=i===active?0:-1;
       tab.setAttribute('aria-selected',String(i===active));
       pages[i].hidden=i!==active;
     });
+    if(active===3&&loadPhotos&&(opening||dialog.open)){
+      loadPhotos();loadPhotos=null;
+    }
     if(focus)tabs[index].focus();
   }
   tabs.forEach((tab,i)=>{
@@ -31,7 +34,8 @@ export function journalTabs(dialog,go){
   });
   return {
     select,
-    prepare(points,log,tracking){
+    prepare(points,log,tracking,photos){
+      loadPhotos=photos;
       const routes=journalRoutes(log,tracking);
       pages.forEach((page,i)=>{
         const controls=page.querySelector('.routes');
@@ -45,7 +49,7 @@ export function journalTabs(dialog,go){
           return button;
         }));
       });
-      select(active,false);
+      select(active,false,true);
     }
   };
 }

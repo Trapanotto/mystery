@@ -33,3 +33,27 @@ assert(links()[0].includes('sample'));
 log.sample();
 assert(links()[0].includes('relay'));
 console.log('Journal links follow active objectives and completed discoveries');
+
+// Selecting the photo tab after a shutter event must not load hidden
+// previews. Open the archive once per journal session, including re-entry.
+const {journalTabs}=await import('./js/journal.js');
+const tabs=Array.from({length:4},()=>({setAttribute(){},focus(){}}));
+const panels=tabs.map(()=>({querySelector:()=>({replaceChildren(){}})}));
+const dialog={open:false,querySelectorAll:q=>q==='[role=tab]'?tabs:panels};
+const journal=journalTabs(dialog,()=>{});
+let loads=0;
+const prepare=()=>journal.prepare([],log,false,()=>loads++);
+prepare();
+journal.select(3,false);
+assert.equal(loads,0);
+prepare();
+assert.equal(loads,1);
+dialog.open=true;
+tabs[0].onclick();tabs[3].onclick();
+assert.equal(loads,1);
+tabs[1].onclick();
+dialog.open=false;
+prepare();
+dialog.open=true;
+tabs[1].onkeydown({key:'End',preventDefault(){}});
+assert.equal(loads,2);

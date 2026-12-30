@@ -1,3 +1,4 @@
+import {paintDuringLoad} from './textures.js';
 import * as T from '../vendor/three.js';
 
 const plates=[
@@ -12,9 +13,7 @@ export function facingTownSign(player,yaw){
   return Math.hypot(dx,dz)<.6||-dx*Math.sin(yaw)-dz*Math.cos(yaw)>.35*Math.hypot(dx,dz);
 }
 
-function enamelMap(random){
-  const canvas=document.createElement('canvas');canvas.width=1024;canvas.height=512;
-  const c=canvas.getContext('2d');
+function* paintSigns(c,random){
   c.fillStyle='#534638';c.fillRect(0,0,1024,512);
   for(const {title,sub,rect:[x,y,w,h]} of plates){
     c.save();c.translate(x,y);c.beginPath();c.rect(0,0,w,h);c.clip();
@@ -42,6 +41,7 @@ function enamelMap(random){
       for(let j=0;j<7;j++)c.fillRect(u+random()*12-6,v,random()*3,random()**2*h*.65);
     }
     for(let i=0;i<9000;i++){
+      if(i%2250===0)yield;
       const u=random()*w,v=random()*h,d=Math.min(u,v,w-u,h-v);
       const chip=d<random()**3*(arrow?62:31);
       c.fillStyle=chip?(random()<.5?'#542818be':'#954923ae'):(random()<.5?'#fff6da30':'#391f112a');
@@ -56,8 +56,15 @@ function enamelMap(random){
     }
     c.restore();
   }
+}
+
+function enamelMap(random,manager){
+  const canvas=document.createElement('canvas');canvas.width=1024;canvas.height=512;
+  const steps=paintSigns(canvas.getContext('2d'),random);
   const texture=new T.CanvasTexture(canvas);
   texture.colorSpace=T.SRGBColorSpace;texture.anisotropy=4;
+  if(manager)paintDuringLoad(steps,[texture],manager,'Emailleschilder');
+  else while(!steps.next().done){}
   return texture;
 }
 
@@ -97,8 +104,8 @@ export function signGeometry(){
   return geo;
 }
 
-export function addSigns(scene,random){
-  const map=enamelMap(random);
+export function addSigns(scene,random,manager){
+  const map=enamelMap(random,manager);
   const mat=new T.MeshStandardMaterial({map,bumpMap:map,bumpScale:.006,roughness:.42,metalness:.14});
   const signs=new T.Mesh(signGeometry(),mat);
   signs.name='Emailleschilder';signs.receiveShadow=true;

@@ -1,3 +1,4 @@
+import {Object3D} from '../vendor/three.js';
 import {forestHeight} from './forest.js';
 
 // Low runners travel along the damp shoulder, with taller stems in the lee
@@ -32,6 +33,20 @@ export const grassRange=size=>Math.min(14,7+size*11);
 // Keep the fade buffer wider than the .85 m between selection updates.
 export const leanRange=limit=>Math.max(7,limit*.74);
 
+// Every visible origin lies in a strip of width 2*range, even without
+// frustum culling. Bound dense instance buffers by the fullest such strip.
+// Sort a copy of the Z coordinates to preserve the original draw order.
+export function instanceCapacity(items,range){
+  if(items.length<100)return items.length;
+  const z=items.map(item=>item.p.z).sort((a,b)=>a-b);
+  let first=0,capacity=0;
+  for(let last=0;last<z.length;last++){
+    while(z[last]-z[first]>2*range)first++;
+    capacity=Math.max(capacity,last-first+1);
+  }
+  return capacity;
+}
+
 // Cache the distance test between camera turns. Rewrite only changed slots
 // and submit a single contiguous matrix range to WebGL.
 export function refreshInstances(entry,x,z,shifted,frustum,area,lean=false){
@@ -49,7 +64,7 @@ export function refreshInstances(entry,x,z,shifted,frustum,area,lean=false){
   const slots=entry.slots??=[];
   let n=0,first=Infinity,last=-1;
   for(const item of nearby){
-    const {p,matrix}=item;
+    const {p}=item;
     if(cull&&frustum){
       area.center.set(p.x,p.y,p.z);
       area.radius=p.size+2.2;
@@ -57,7 +72,7 @@ export function refreshInstances(entry,x,z,shifted,frustum,area,lean=false){
     }
     if(slots[n]!==item){
       slots[n]=item;
-      batch.setMatrixAt(n,matrix);
+      batch.setMatrixAt(n,itemMatrix(item));
       first=Math.min(first,n);last=n;
     }
     n++;
@@ -67,4 +82,77 @@ export function refreshInstances(entry,x,z,shifted,frustum,area,lean=false){
     batch.instanceMatrix.addUpdateRange(first*16,(last-first+1)*16);
     batch.instanceMatrix.needsUpdate=true;
   }
+}
+
+export function sceneryRange(asset){
+  if(asset==='grass_medium_02')return 14;
+  if(asset==='rock_07')return 13;
+  if(asset==='dry_branches_medium_01')return 15;
+  if(asset==='fir_sapling'||asset==='dead-pine-tree')return 68;
+  return 32;
+}
+
+// A packet contains one species for the whole map. Remove its pending entry
+// as soon as it is requested, even while its GLB is still being decoded.
+export function approachLoads(pending,player,margin){
+  for(let i=pending.length-1;i>=0;i--){
+    const {group,range,load}=pending[i],limit=(range+margin)**2;
+    if(group.some(p=>(p.x-player.x)**2+(p.z-player.z)**2<=limit)){
+      pending.splice(i,1);
+      load();
+    }
+  }
+}
+
+// Most grass and gravel never enter the starting view. Build their
+// transforms on first use, then retain them for subsequent camera turns.
+const pose=new Object3D();
+export function itemMatrix(item){
+  if(item.matrix)return item.matrix;
+  const {p,habit}=item;
+  pose.position.set(p.x,p.y,p.z);
+  pose.rotation.set(0,p.angle,0);
+  pose.scale.setScalar(p.size);
+  if(habit!==undefined){
+    pose.scale.x*=1.1+.52*habit;
+    pose.scale.y*=1.19-.42*habit;
+    pose.scale.z*=1.07+.37*habit;
+  }
+  pose.updateMatrix();
+  item.matrix=pose.matrix.clone();
+  return item.matrix;
+}
+
+export function sceneryItems(group,asset){
+  // Ridge transforms are needed immediately to place the distant forest.
+  if(asset==='mountainside'){
+    const obj=new Object3D();
+    return group.map(p=>{
+      obj.position.set(p.x,p.y,p.z);
+      obj.rotation.set(0,p.angle,p.x<0?-.28:.36,'YXZ');
+      obj.scale.set(p.size*1.24,p.size,p.size);
+      obj.updateMatrix();
+      return {p,matrix:obj.matrix.clone()};
+    });
+  }
+  const grass=asset==='grass_medium_02';
+  return group.map(p=>{
+    const habit=grass ? .5+.5*Math.sin(p.z*7.2+p.x*3.77) : undefined;
+    const limit=grass?grassRange(p.size*(1.19-.42*habit)):undefined;
+    return {p,habit,limit,matrix:null};
+  });
+}
+
+// The source scene is discarded after installation. Transform its buffers
+// in place unless another primitive references the same vertex data.
+export function sceneryGeometry(meshes){
+  const used=new Set(),shared=new Set();
+  for(const {geometry} of meshes){
+    for(const attr of Object.values(geometry.attributes)){
+      if(used.has(attr.array.buffer))shared.add(attr.array.buffer);
+      used.add(attr.array.buffer);
+    }
+  }
+  return meshes.map(({geometry})=>Object.values(geometry.attributes)
+    .some(attr=>shared.has(attr.array.buffer))?geometry.clone():geometry);
 }

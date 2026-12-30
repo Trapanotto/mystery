@@ -17,7 +17,7 @@ export function touchGuide(text){
 
 export function touchControls(canvas,{ready,begin,look,press,release}){
   const panel=document.getElementById('touchPad'),stick=document.getElementById('walkPad');
-  const knob=stick.firstElementChild,buttons=panel.querySelectorAll('button');
+  const knob=stick.firstElementChild,indicator=stick.lastElementChild,buttons=panel.querySelectorAll('button');
   const lamp=panel.querySelector('[data-code=KeyF]'),extra=document.getElementById('touchExtra');
   const arrows=document.getElementById('touchArrows'),digits=document.getElementById('touchDigits');
   const align=panel.querySelector('[data-code=KeyQ]');
@@ -32,7 +32,7 @@ export function touchControls(canvas,{ready,begin,look,press,release}){
   if(matchMedia('(pointer: coarse)').matches)enable();
   function clearStick(){
     state.x=state.z=0;state.sprint=false;move=null;
-    knob.style.transform='';
+    knob.style.transform=indicator.style.transform='';
     stick.classList.remove('running');
   }
   function reset(){
@@ -60,8 +60,9 @@ export function touchControls(canvas,{ready,begin,look,press,release}){
       const dx=e.clientX-move.x,dy=e.clientY-move.y;
       const vector=stickVector(dx,dy,move.r);
       Object.assign(state,vector);
-      const scale=Math.min(1,move.r/(Math.hypot(dx,dy)||1));
+      const scale=.76*Math.min(1,move.r/(Math.hypot(dx,dy)||1));
       knob.style.transform='translate('+dx*scale+'px,'+dy*scale+'px)';
+      indicator.style.transform=vector.x||vector.z?'rotate('+Math.atan2(vector.x,-vector.z)+'rad)':'';
       stick.classList.toggle('running',state.sprint);
     }else if(e.pointerId===view?.id){
       look(e.clientX-view.x,e.clientY-view.y);

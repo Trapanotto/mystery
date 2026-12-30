@@ -1,5 +1,5 @@
-import {loadModel,outsideStartView} from './mobileAssets.js';
-import {refreshInstances,grassRange} from './verge.js';
+import {compact,loadModel,outsideStartView,afterStart} from './mobileAssets.js';
+import {sceneryGeometry,instanceCapacity,refreshInstances,sceneryItems,sceneryRange,approachLoads} from './verge.js';
 import {alpineMaterial,shapeRidge} from './alpine.js';
 import {surface} from './surfaces.js';
 import {forest,ledges} from './forest.js';
@@ -10,45 +10,37 @@ import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
 
 // A single template per species. Restrict the active instance range before
 // submitting the draw, including the normal/depth and shadow passes.
-export function scenery(scene,pieces,signal,sites){
+export function scenery(scene,pieces,signal,sites,atlas){
   let trees,updateCliff;
   const loader=new GLTFLoader(),batches=[],wind=windField();
   const camera=scene.children.find(o=>o.isPerspectiveCamera);
   const frustum=new T.Frustum(),projection=new T.Matrix4(),area=new T.Sphere();
+  const pending=[];
   for(const asset of new Set(pieces.map(p=>p.asset))){
     const group=pieces.filter(p=>p.asset===asset);
+    const range=sceneryRange(asset);
     const load=()=>loadModel(loader,'assets/models/'+asset+'.glb',({scene:root})=>{
       root.updateMatrixWorld(true);
       const fir=asset==='fir_sapling';
       const mountain=asset==='mountainside',grass=asset==='grass_medium_02';
-      const treeBounds=new T.Box3().setFromObject(root);
+      const treeBounds=fir?new T.Box3().setFromObject(root):null;
       const meshes=[];
       root.traverse(o=>{if(o.isMesh)meshes.push(o)});
+      const geometries=sceneryGeometry(meshes);
       meshes.forEach((m,index)=>{
-        const geo=m.geometry.clone().applyMatrix4(m.matrixWorld);
-        geo.computeBoundingBox();
+        const geo=geometries[index];
+        // Skip recomputing intermediate bounds on every matrix operation.
+        geo.boundingBox=geo.boundingSphere=null;
+        geo.applyMatrix4(m.matrixWorld);
+        if(!fir)geo.computeBoundingBox();
         const bounds=fir?treeBounds:geo.boundingBox,size=bounds.getSize(new T.Vector3());
+        geo.boundingBox=null;
         geo.translate(-(bounds.min.x+bounds.max.x)/2,-bounds.min.y,-(bounds.min.z+bounds.max.z)/2);
         const scale=1/Math.max(size.x,size.y,size.z);
         geo.scale(scale,scale,scale);
         if(mountain)shapeRidge(geo);
-        const items=group.filter((_,i)=>fir||i%meshes.length===index).map(p=>{
-          const obj=new T.Object3D();
-          obj.position.set(p.x,p.y,p.z);obj.rotation.y=p.angle;obj.scale.setScalar(p.size);
-          if(mountain){
-            obj.rotation.order='YXZ';
-            obj.rotation.z=p.x<0?-.28:.36;
-            obj.scale.x*=1.24;
-          }
-          if(grass){
-            const habit=.5+.5*Math.sin(p.z*7.2+p.x*3.77);
-            obj.scale.x*=1.1+.52*habit;
-            obj.scale.y*=1.19-.42*habit;
-            obj.scale.z*=1.07+.37*habit;
-          }
-          obj.updateMatrix();
-          return {p,matrix:obj.matrix,limit:grass?grassRange(obj.scale.y):undefined};
-        });
+        else geo.computeBoundingSphere();
+        const items=sceneryItems(group.filter((_,i)=>fir||i%meshes.length===index),asset);
         const mat=m.material.clone();
         if(grass){
           mat.color.setHex(0xf1f3d8);
@@ -56,7 +48,8 @@ export function scenery(scene,pieces,signal,sites){
         }
         if(asset==='rock_moss_set_01')mat.color.setHex(0xc9bfba);
         if(mountain)updateCliff=alpineMaterial(mat,surface('brown_mud_rocks_01'),signal);
-        const batch=new T.InstancedMesh(geo,mat,items.length);
+        const capacity=mountain?items.length:instanceCapacity(items,range);
+        const batch=new T.InstancedMesh(geo,mat,capacity);
         // These small/porous silhouettes have their own direct shadows.
         // Omit them from the extra opaque GTAO geometry pass.
         batch.userData.skipAO=asset!=='tree_stump_01';
@@ -64,12 +57,11 @@ export function scenery(scene,pieces,signal,sites){
         batch.castShadow=!mountain&&!grass&&asset!=='rock_07'&&asset!=='dry_branches_medium_01';
         if(grass||fir)wind.attach(batch,size.y*scale,grass);
         const debris=asset==='rock_07'||asset==='dry_branches_medium_01';
-        const range=grass?14:asset==='rock_07'?13:fir||asset==='dead-pine-tree'?68:debris?15:32;
         if(debris)wind.attachDebris(batch,range);
         if(mountain){
           items.forEach(({matrix},i)=>batch.setMatrixAt(i,matrix));
           sites.push(...ledges(geo,items.map(item=>item.matrix),randomSource(),ground));
-          trees=forest(scene,signal,sites);
+          trees=forest(scene,signal,sites,atlas);
           batch.count=items.length;
           scene.add(batch);
           return;
@@ -83,19 +75,27 @@ export function scenery(scene,pieces,signal,sites){
         if(o.isDirectionalLight)o.shadow.needsUpdate=true;
       }
     });
-    if(['tree_stump_01','dead-pine-tree','rock_moss_set_01','dry_branches_medium_01','rock_07'].includes(asset))
-      outsideStartView(load);
-    else load();
+    if(!compact||asset==='mountainside')load();
+    else{
+      const queue=()=>pending.push({group,range,load});
+      if(['fir_sapling','rock_09','grass_medium_02'].includes(asset))queue();
+      else outsideStartView(queue);
+    }
   }
   let lastX=Infinity,lastZ=Infinity,lastCount=-1;
   const heading=new T.Quaternion();
-  let fov,aspect,lastLean;
+  let fov,aspect,lastLean,prefetch=false,rescan=false;
+  afterStart(()=>{prefetch=true;rescan=true});
   return (player,t,weather)=>{
     wind.update(t,weather,player);
     trees?.(weather);
     updateCliff?.(weather);
     const lean=!!weather?.lean;
     const shifted=lean!==lastLean||lastCount!==batches.length||Math.hypot(player.x-lastX,player.z-lastZ)>=.85;
+    if(pending.length&&(shifted||rescan)){
+      approachLoads(pending,player,prefetch?14:0);
+      rescan=false;
+    }
     if(!shifted&&(!camera||heading.angleTo(camera.quaternion)<.085&&fov===camera.fov&&aspect===camera.aspect))return;
     if(camera){
       heading.copy(camera.quaternion);fov=camera.fov;aspect=camera.aspect;

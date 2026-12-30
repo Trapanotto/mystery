@@ -1,3 +1,4 @@
+import {moonAxis} from './cloudDeck.js';
 import {valleyPars,valleyUniforms} from './valley.js';
 import * as T from '../vendor/three.js';
 
@@ -29,15 +30,23 @@ export function forestSites(random,ground){
 // Sample the visible, upward-facing ledges of the glTF peaks. Weight by
 // projected triangle area so tessellation density does not bias the treeline.
 export function ledges(geo,matrices,random,ground){
-  const sites=[],triangle=new T.Triangle(),normal=new T.Vector3(),p=new T.Vector3();
+  const sites=[],triangle=new T.Triangle(),normal=new T.Vector3(),edge=new T.Vector3(),p=new T.Vector3();
   const index=geo.index,vertices=geo.attributes.position;
+  // Reuse each transformed vertex across the indexed faces. Keep doubles
+  // so the seeded sampling stays stable at slope and count thresholds.
+  const world=new T.BufferAttribute(new Float64Array(vertices.count*3),3);
   for(const matrix of matrices){
+    for(let i=0;i<vertices.count;i++){
+      p.fromBufferAttribute(vertices,i).applyMatrix4(matrix);
+      world.setXYZ(i,p.x,p.y,p.z);
+    }
     for(let i=0;i<index.count;i+=3){
-      triangle.setFromAttributeAndIndices(vertices,index.getX(i),index.getX(i+1),index.getX(i+2));
-      triangle.a.applyMatrix4(matrix);triangle.b.applyMatrix4(matrix);triangle.c.applyMatrix4(matrix);
-      triangle.getNormal(normal);
-      if(normal.y<.48)continue;
-      const count=Math.floor(triangle.getArea()*normal.y/19+random());
+      triangle.setFromAttributeAndIndices(world,index.getX(i),index.getX(i+1),index.getX(i+2));
+      const {a,b,c}=triangle;
+      normal.subVectors(c,b).cross(edge.subVectors(a,b));
+      // The upward cross-product component is twice the projected area.
+      if(normal.y<=0||normal.y*normal.y<.48*.48*normal.lengthSq())continue;
+      const count=Math.floor(normal.y/38+random());
       for(let n=0;n<count;n++){
         const u=Math.sqrt(random()),v=random();
         p.copy(triangle.a).multiplyScalar(1-u).addScaledVector(triangle.b,u*(1-v)).addScaledVector(triangle.c,u*v);
@@ -52,38 +61,63 @@ export function ledges(geo,matrices,random,ground){
   return sites;
 }
 
-export function forest(scene,signal,sites){
-  const texture=new T.TextureLoader().load('assets/models/fir-horizon.png');
-  const geo=new T.PlaneGeometry().translate(0,.5,0);
-  const variation=new Float32Array(sites.length*2);
+// Horizon trees face the eye in the shader. Store only the seven values
+// each tree uses, without a full transform or a per-tree scene object.
+export function forestGeometry(sites){
+  const geo=new T.InstancedBufferGeometry().copy(new T.PlaneGeometry().translate(0,.5,0));
+  const roots=new Float32Array(sites.length*3),traits=new Float32Array(sites.length*4);
+  sites.forEach(({x,y,z,width,height,tile,shade},i)=>{
+    roots.set([x,y,z],3*i);
+    traits.set([width,height,tile,shade],4*i);
+  });
+  geo.setAttribute('rootPosition',new T.InstancedBufferAttribute(roots,3));
+  geo.setAttribute('traits',new T.InstancedBufferAttribute(traits,4));
+  geo.instanceCount=sites.length;
+  return geo;
+}
+
+export function forestAtlas(){
+  return new T.TextureLoader().load('assets/models/fir-horizon.png');
+}
+
+export function forest(scene,signal,sites,texture=forestAtlas()){
+  const geo=forestGeometry(sites);
   const front={value:new T.Vector2()};
   const material=new T.ShaderMaterial({
-    uniforms:{atlas:{value:texture},front,...valleyUniforms(signal)},
+    uniforms:{moonDirection:{value:moonAxis},atlas:{value:texture},front,...valleyUniforms(signal)},
     vertexShader:`
-      attribute vec2 variation;
+      attribute vec3 rootPosition;
+      attribute vec4 traits;
       uniform vec2 front;
+      uniform vec3 moonDirection;
       ${valleyPars}
       varying vec2 st;
       varying vec3 shade;
       varying vec3 air;
       varying vec3 pine;
       void main(){
-        vec3 foot=instanceMatrix[3].xyz;
+        vec3 foot=rootPosition;
         vec2 right=normalize(vec2(cameraPosition.z-foot.z,foot.x-cameraPosition.x));
-        float h=instanceMatrix[1].y;
+        float h=traits.y;
         vec3 p=foot;
         p.y+=h*position.y;
-        p.xz+=right*(position.x*instanceMatrix[0].x);
+        p.xz+=right*(position.x*traits.x);
         float wave=sin(foot.x*.65+foot.z*.26-front.x*.83);
         p.x+=h*position.y*position.y*front.y*(.009+.009*wave);
 
         vec4 view=viewMatrix*vec4(p,1.);
         gl_Position=projectionMatrix*view;
-        st=vec2((variation.x+.018+.964*uv.x)*.25,uv.y);
-        shade=vec3(variation.y,uv.y,length(view.xyz));
-        air=valleyAir(vec3(0.),p,shade.z,valleyFront.x,valleyFront.y,valleyFlash);
-        vec3 lit=vec3(.024,.045,.049)*(1.+valleyFlash*2.4);
-        pine=valleyAir(lit,p,shade.z,valleyFront.x,valleyFront.y,valleyFlash)-air;
+        st=vec2((traits.z+.018+.964*uv.x)*.25,uv.y);
+        shade=vec3(traits.w,uv.y,length(view.xyz));
+        vec4 veil=valleyVeil(p,shade.z,valleyFront.x,valleyFront.y,valleyFlash);
+        air=veil.rgb;
+        // Project the moon onto the crown, keeping the sheltered side
+        // in skylight as the billboard turns. Short saplings sit in shade.
+        float side=dot(right,moonDirection.xz)*position.x;
+        float exposure=smoothstep(3.,12.,h);
+        float crown=(.5+side)*(.4+.6*uv.y)*(.35+.65*exposure);
+        vec3 lit=vec3(.019,.036,.039)+vec3(.040,.065,.087)*crown;
+        pine=(lit+vec3(.058,.108,.118)*valleyFlash)*veil.a;
       }`,
     fragmentShader:`
       uniform sampler2D atlas;
@@ -98,13 +132,10 @@ export function forest(scene,signal,sites){
         gl_FragColor=vec4(air+pine*light,1.);
       }`
   });
-  const mesh=new T.InstancedMesh(geo,material,sites.length);
-  const pose=new T.Matrix4();
-  sites.forEach(({x,y,z,height,width,tile,shade},i)=>{
-    variation.set([tile,shade],2*i);
-    mesh.setMatrixAt(i,pose.makeScale(width,height,1).setPosition(x,y,z));
-  });
-  geo.setAttribute('variation',new T.InstancedBufferAttribute(variation,2));
+  const mesh=new T.Mesh(geo,material);
+  // One draw wraps the entire playable valley. The template plane alone
+  // cannot represent the bounds of all the camera-facing trees.
+  mesh.frustumCulled=false;
   mesh.name='Bergwald';
   mesh.renderOrder=1;
   mesh.userData.skipAO=true;

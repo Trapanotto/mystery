@@ -1,4 +1,4 @@
-import {asphalt,vergeSurface,vergeFinish} from './asphalt.js';
+import {asphalt,groundGrid,finishGroundNormals,vergeSurface,vergeFinish} from './asphalt.js';
 import {cloudTexture,deckShader,skyDome,lunarLighting} from './cloudDeck.js';
 import {canopyShade} from './forest.js';
 import {valleyPars,valleyUniforms} from './valley.js';
@@ -6,7 +6,7 @@ import {groundMist,valleyMist} from './wind.js';
 import {roadRain,roadInputs,roadReflections} from './roadLight.js';
 import {surface} from './surfaces.js';
 import * as T from '../vendor/three.js';
-import {createMistTexture} from './textures.js';
+import {sharedMist} from './textures.js';
 
 export const roadX=z=>4.8*Math.sin(Math.max(0,16-z)*.09)*T.MathUtils.smoothstep(16-z,0,20);
 export function ground(x,z){
@@ -35,6 +35,28 @@ export function slopeRocks(){
     return {x,z,r,angle:rand()*6};
   }).filter(({x,z,r})=>Math.abs(x-roadX(z))>3.5+r*1.3);
 }
+export function basinGeometry(sites){
+  // Keep the original metre grid under the player, extending the outer
+  // twelve rings over the distant slopes.
+  const stride=105,geo=groundGrid(stride-1,160);
+  const tint=randomSource(),occlusion=canopyShade(sites);
+  const {position:p,uv}=geo.attributes;
+  const colors=new T.Uint16BufferAttribute(p.count*3,3,true);
+  const mud=new T.Color(0xa9a29d),rock=new T.Color(0x787778),c=new T.Color();
+  for(let i=0;i<p.count;i++){
+    const u=i%stride-52,v=Math.floor(i/stride)-112;
+    const x=u+Math.sign(u)*Math.max(0,Math.abs(u)-40)*4;
+    const z=v+Math.max(0,v-36)*3.6-Math.max(0,-100-v)*3.25;
+    p.setXYZ(i,x,ground(x,z),z);uv.setXY(i,x/5,(z+Math.max(0,p.getY(i))*.57)/5);
+    c.copy(mud).multiplyScalar(.79+tint()*.16+.14*Math.sin(x+z*.4));
+    c.lerp(rock,T.MathUtils.smoothstep(p.getY(i),0,7));
+    c.multiplyScalar(occlusion(x,z));
+    colors.setXYZ(i,c.r,c.g,c.b);
+  }
+  geo.setAttribute('color',colors);finishGroundNormals(geo);
+  return geo;
+}
+
 export function terrain(scene,indoor,signal,sites){
   const loader=new T.TextureLoader();
   const panorama=loader.load('assets/alps.jpg');
@@ -45,22 +67,7 @@ export function terrain(scene,indoor,signal,sites){
   signal.deck=deck;
   const sky=skyDome(panorama,deck);
   scene.add(sky);
-  // Keep the original metre grid under the player, extending the outer
-  // twelve rings over the distant slopes.
-  const geo=new T.PlaneGeometry(104,160,104,160).rotateX(-Math.PI/2).translate(0,0,-32);
-  const tint=randomSource(),occlusion=canopyShade(sites);
-  const {position:p,uv}=geo.attributes,colors=[];
-  for(let i=0;i<p.count;i++){
-    const u=p.getX(i),v=p.getZ(i);
-    const x=u+Math.sign(u)*Math.max(0,Math.abs(u)-40)*4;
-    const z=v+Math.max(0,v-36)*3.6-Math.max(0,-100-v)*3.25;
-    p.setXYZ(i,x,ground(x,z),z);uv.setXY(i,x/5,(z+Math.max(0,p.getY(i))*.57)/5);
-    const c=new T.Color(0xa9a29d).multiplyScalar(.79+tint()*.16+.14*Math.sin(x+z*.4));
-    c.lerp(new T.Color(0x787778),T.MathUtils.smoothstep(p.getY(i),0,7));
-    c.multiplyScalar(occlusion(x,z));
-    colors.push(c.r,c.g,c.b);
-  }
-  geo.setAttribute('color',new T.Float32BufferAttribute(colors,3));geo.computeVertexNormals();
+  const geo=basinGeometry(sites);
   const bed=new T.Mesh(geo,new T.MeshStandardMaterial({...surface('dry_mud_field_001'),normalScale:new T.Vector2(.74,.74),vertexColors:true}));
   const grit=surface('brown_mud_rocks_01');
   bed.material.onBeforeCompile=s=>{
@@ -117,14 +124,21 @@ export function terrain(scene,indoor,signal,sites){
       float roughnessFactor=mix(.51,.081,water)*texture2D(roughnessMap,vRoughnessMapUv).g+.055;
       vec2 gravel=texture2D(roughnessMap,vMapUv*1.8).rg;
       ${vergeSurface}
-      float stripe=(1.-smoothstep(.013,.019,abs(vMapUv.x)))*smoothstep(.36,.76,gravel.x);
+      // Worn paint survives on the aggregate between cracks. Filter the
+      // narrow edges by pixel width so they remain stable down the hill.
+      float paintEdge=abs(vMapUv.x)+.009*(.65-gravel.x);
+      float feather=max(.0015,.5*fwidth(vMapUv.x));
+      float stripe=(1.-smoothstep(.015-feather,.015+feather,paintEdge))*
+        smoothstep(.45,.74,gravel.x)*smoothstep(.32,.67,gravel.y+.09*sin(along*2.3));
       float fault=abs(sin(wetUV.y*1.6+sin(wetUV.x*4.+wetUV.y*.67)+
         .29*sin(wetUV.x*14.+wetUV.y)+.29*gravel.x));
       float crack=(1.-smoothstep(.016,.054+fwidth(fault),fault))*
         smoothstep(.01,.48,abs(vMapUv.x))*(1.-smoothstep(.08,.4,fwidth(fault)));
       diffuseColor.rgb*=1.-crack*.89;
       roughnessFactor+=crack*.13;
-      diffuseColor.rgb+=stripe*smoothstep(.037,.109,diffuseColor.r)*vec3(.49,.44,.35);
+      float paint=stripe*smoothstep(.028,.09,diffuseColor.r)*(1.-crack);
+      diffuseColor.rgb+=paint*vec3(.49,.44,.35);
+      roughnessFactor+=paint*.075*(1.-water);
       diffuseColor.rgb*=mix(.82,.47,water);
       ${vergeFinish}
     `).replace('#include <normal_fragment_maps>',`
@@ -162,12 +176,25 @@ export function terrain(scene,indoor,signal,sites){
         #include <normal_fragment_maps>
         vec3 poolPosition=cameraPosition-(vec4(vViewPosition,0.)*viewMatrix).xyz;
         vec2 tile=poolPosition.xz*2.3;
-        float seed=fract(sin(dot(floor(tile),vec2(12.37,53.1)))*8432.);
-        vec2 delta=fract(tile)-.5+vec2(seed-.5,fract(seed*7.)-.5)*.22;
-        float age=fract(rainTime*1.56+seed*9.);
-        float front=length(delta)-age*.38;
-        float wave=sin(front*94.)*exp(-380.*front*front)*(1.-age);
-        vec2 slope=delta*wave*.47+.012*sin(tile.yx*4.+rainTime*2.)+.008*sin(tile*12.-rainTime);
+        // Wind streaks travel with the weather front. Mipmaps retain
+        // the broader reflections when individual drops are subpixel.
+        vec2 drift=vec2(front.x,.24*front.x);
+        vec2 swell=texture2D(cloudTile,(poolPosition.xz-drift*.21)*vec2(.13,.042)).rg-.5;
+        vec2 slope=swell*vec2(.14,.068)*(.6+.65*front.y);
+        vec2 footprint=fwidth(tile);
+        float span=max(footprint.x,footprint.y);
+        if(span<.38){
+          slope+=.012*sin(tile.yx*4.+rainTime*2.)*(1.-smoothstep(.12,.38,span));
+          slope+=.008*sin(tile*12.-rainTime)*(1.-smoothstep(.05,.2,span));
+        }
+        if(span<.08){
+          float seed=fract(sin(dot(floor(tile),vec2(12.37,53.1)))*8432.);
+          vec2 delta=fract(tile)-.5+vec2(seed-.5,fract(seed*7.)-.5)*.22;
+          float age=fract(rainTime*1.56+seed*9.);
+          float radius=length(delta)-age*.38;
+          float wave=sin(radius*94.)*exp(-380.*radius*radius)*(1.-age);
+          slope+=delta*wave*(.28+.32*front.y)*(1.-smoothstep(.018,.08,span));
+        }
         normal=normalize(normal+mat3(viewMatrix)*vec3(slope.x,0.,slope.y));
       `).replace('#include <opaque_fragment>',`
         vec3 reflectedRay=inverseTransformDirection(reflect(-normalize(vViewPosition),normal),viewMatrix);
@@ -224,7 +251,7 @@ export function terrain(scene,indoor,signal,sites){
   reflectFlight(bed.material,'bankPos','.05+.77*waterline');
   reflectFlight(wet,'worldPos','.13+.76*water');
   reflectFlight(water.material,'poolPosition','.93');
-  const mist=createMistTexture();
+  const mist=sharedMist();
   const valleyFog=valleyMist(scene,mist,signal,randomSource());
   const fogBank=groundMist(scene,deck.cloudTile.value,signal,randomSource(),roadX,ground);
   return (t,player,weather)=>{

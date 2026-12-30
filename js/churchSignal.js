@@ -1,5 +1,5 @@
 import * as T from '../vendor/three.js';
-import {createGlowSpriteTexture} from './textures.js';
+import {sharedGlow} from './textures.js';
 
 export const relayPoint={id:'beacon',title:'Kirchplatz · Lichtzeichen',x:-4.97,z:-70.1};
 export const finding=order=>order==='ridge'?
@@ -34,7 +34,7 @@ function panel(scene){
   }
   part(new T.BoxGeometry(1.24,.61,.16),metal,0,0,0);
   part(new T.BoxGeometry(1.32,.045,.4),metal,0,.33,.08).rotation.x=.12;
-  const map=createGlowSpriteTexture(),lamps=[];
+  const map=sharedGlow(),lamps=[];
   for(let i=0;i<4;i++){
     const x=(i-1.5)*.294;
     part(new T.TorusGeometry(.112,.016,8,32),brass,x,.078,.093);

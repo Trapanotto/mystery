@@ -1,4 +1,5 @@
-import {loadModel,afterStart} from './mobileAssets.js';
+import {mirrorSize} from './frameBudget.js';
+import {loadModel,afterStart,compact} from './mobileAssets.js';
 import * as T from '../vendor/three.js';
 import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
 
@@ -6,7 +7,8 @@ import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
 // Mirror just the aircraft into a small HDR layer for the wet surfaces.
 export function aircraft(renderer,scene,camera,signal){
   const hull=new T.Group(),mirror=new T.Scene(),eye=new T.PerspectiveCamera();
-  const target=new T.WebGLRenderTarget(320,180,{type:T.HalfFloatType});
+  let aspect=camera.aspect;
+  const target=new T.WebGLRenderTarget(...mirrorSize(aspect,compact),{type:T.HalfFloatType});
   signal.reflection.value=target.texture;
   const forward=new T.Vector3(),up=new T.Vector3(),view=new T.Frustum();
   const bounds=new T.Sphere(new T.Vector3(),7);
@@ -55,6 +57,10 @@ export function aircraft(renderer,scene,camera,signal){
     const vp=signal.mirrorVP.value.multiplyMatrices(eye.projectionMatrix,eye.matrixWorldInverse);
     bounds.center.copy(hull.position);
     if(!view.setFromProjectionMatrix(vp).intersectsSphere(bounds))return;
+    if(aspect!==camera.aspect){
+      aspect=camera.aspect;
+      target.setSize(...mirrorSize(aspect,compact));
+    }
     copy.position.copy(hull.position);copy.quaternion.copy(hull.quaternion);
     mirror.environment=scene.environment;
     const previous=renderer.getRenderTarget(),alpha=renderer.getClearAlpha();

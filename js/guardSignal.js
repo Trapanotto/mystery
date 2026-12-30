@@ -1,5 +1,5 @@
 import * as T from '../vendor/three.js';
-import {createGlowSpriteTexture} from './textures.js';
+import {sharedGlow} from './textures.js';
 import {randomSource} from './terrain.js';
 
 export const railPoint={id:'guard',title:'Leitplanke · Werk 04',x:-.55,z:21};
@@ -86,7 +86,7 @@ export function guardSignal(scene,line,audio){
   let panels,marks,aim=0,finish=-100,feedback=0;
   const direction=new T.Vector3(),code=punchCode(line);
   function build(){
-    const glow=createGlowSpriteTexture();
+    const glow=sharedGlow();
     const group=new T.Group();
     const plate=new T.PlaneGeometry(.28,.374),stem=new T.CylinderGeometry(.029,.029,.4,10);
     const metal=new T.MeshStandardMaterial({color:0x645146,metalness:.56,roughness:.58});

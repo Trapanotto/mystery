@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
 import * as T from './vendor/three.js';
-import {configureBuffers,frameMeter,summarize} from './js/frameBudget.js';
+import {configureBuffers,frameMeter,summarize,mirrorSize} from './js/frameBudget.js';
 import {settings} from './js/quality.js';
 
-function target(){return new T.WebGLRenderTarget(20,20,{samples:2})}
+function target(){return new T.WebGLRenderTarget(20,20,{samples:2,type:T.HalfFloatType})}
 function resize(w,h){this.width=w;this.height=h}
 const composer={renderTarget1:target(),renderTarget2:target(),setSize(w,h){
   this.renderTarget1.setSize(w,h);this.renderTarget2.setSize(w,h);
@@ -18,6 +18,8 @@ for(const mode of ['auto','speed','detail','auto']){
   buffers.prepare();
   assert.equal(composer.readBuffer,composer.renderTarget2);
   assert(composer.readBuffer.depthBuffer);
+  assert.equal(composer.readBuffer.texture.type,T.HalfFloatType);
+  assert.equal(composer.writeBuffer.texture.type,mode==='speed'?T.UnsignedByteType:T.HalfFloatType);
   assert.equal(composer.readBuffer.samples,mode==='speed'?0:2);
   assert(!composer.writeBuffer.depthBuffer&&composer.writeBuffer.samples===0);
   assert(!bloom.renderTargetBright.depthBuffer&&!ao.pdRenderTarget.depthBuffer);
@@ -29,6 +31,7 @@ for(const mode of ['auto','speed','detail','auto']){
 }
 buffers.resize(1920,1080,config('auto',.7));
 assert(!ao.enabled&&ao.width===1);
+assert.equal(composer.renderTarget1.texture.type,T.UnsignedByteType);
 assert.equal(summarize([...Array(19).fill(10),200]).p95,10);
 assert.equal(summarize([20,20]).fps,50);
 
@@ -60,3 +63,29 @@ for(const state of ['unsupported','pending','invalid','ready']){
   meter.toggle();assert(panel.hidden&&renderer.info.autoReset);
 }
 console.log('Frame times, GPU query fallback, post-processing targets and profile transitions OK');
+
+for(const lean of [false,true]){
+  for(const ratio of [1,4/3,16/9,19.5/9,2.5]){
+    const [w,h]=mirrorSize(ratio,lean);
+    assert.deepEqual(mirrorSize(1/ratio,lean),[h,w]);
+    assert.ok(Math.abs(w/h/ratio-1)<.01);
+    assert.ok(w*h<=(lean?36864:57600));
+  }
+}
+assert.deepEqual(mirrorSize(16/9,false),[320,180]);
+assert.deepEqual(mirrorSize(9/16,true),[144,256]);
+
+// A compact startup has no GTAO or bloom modules, even during a resize.
+const minimal={renderTarget1:target(),renderTarget2:target(),setSize(w,h){
+  this.renderTarget1.setSize(w,h);
+  this.renderTarget2.setSize(w,h);
+}};
+const lite=configureBuffers(minimal,null,null,config('speed'));
+for(const mode of ['speed','detail','speed']){
+  lite.resize(720,360,config(mode));
+  lite.prepare();
+  assert.equal(minimal.readBuffer.samples,config(mode).samples);
+  assert.equal(minimal.readBuffer.width,Math.floor(720*config(mode).ratio));
+  assert(!minimal.writeBuffer.depthBuffer);
+  assert.equal(minimal.writeBuffer.texture.type,mode==='speed'?T.UnsignedByteType:T.HalfFloatType);
+}

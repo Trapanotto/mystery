@@ -8,9 +8,10 @@ const clips={
 };
 
 // Short, overlapping air bubbles. Wrap the decay tails across the loop seam.
-export function splashSamples(samples,rate,random=Math.random){
+export function splashSamples(samples,rate,random=Math.random,first=0,count=Infinity){
   const n=samples.length;
-  for(let j=0;j<Math.floor(n/rate*490);j++){
+  const end=Math.min(first+count,Math.floor(n/rate*490));
+  for(let j=first;j<end;j++){
     const offset=Math.floor(random()*n),size=random();
     const frequency=410+4800*size*size;
     const duration=.015+.054*(1-size);
@@ -19,13 +20,31 @@ export function splashSamples(samples,rate,random=Math.random){
     for(let k=0;k<duration*rate;k++){
       const t=k/(duration*rate);
       phase+=2*Math.PI*frequency*(1+.38*t)/rate;
-      samples[(offset+k)%n]+=level*(1-t)**4*Math.min(1,t*26)*(.55*Math.sin(phase)+random()-.5);
+      const decay=(1-t)*(1-t);
+      samples[(offset+k)%n]+=level*(decay*decay)*Math.min(1,t*26)*(.55*Math.sin(phase)+random()-.5);
     }
   }
 }
 
-export function createAudioSystem(){
+// A full loop mixes about 1.5 million samples. Yield between small
+// batches so the first nearby gutter cannot block a whole frame.
+export async function prepareSplash(samples,rate,random=Math.random){
+  const total=Math.floor(samples.length/rate*490);
+  let first=0;
+  while(first<total){
+    if(globalThis.scheduler?.yield)await globalThis.scheduler.yield();
+    else await new Promise(resolve=>setTimeout(resolve,0));
+    const until=performance.now()+2;
+    do{
+      splashSamples(samples,rate,random,first,8);
+      first+=8;
+    }while(first<total&&performance.now()<until);
+  }
+}
+
+export function createAudioSystem(compact=false){
   let ctx,master,weather,bank,rain,wind,drain,enabled=false,loading=false;
+  let preparingDrain=false;
   let nextMix=0,nextBell=0,foot=0;
   function sound(name,volume,rate=1,pan=0,delay=0,loop=false){
     const [start,length]=clips[name];
@@ -43,12 +62,20 @@ export function createAudioSystem(){
     return {gain:gain.gain,pan:stereo.pan,src};
   }
 
+  async function decode(url){
+    const response=await fetch(url);
+    if(!response.ok)throw Error(response.statusText);
+    return ctx.decodeAudioData(await response.arrayBuffer());
+  }
+
   async function load(){
     loading=true;
     try{
-      const response=await fetch('assets/audio/altgrund.wav');
-      if(!response.ok)throw Error(response.statusText);
-      bank=await ctx.decodeAudioData(await response.arrayBuffer());
+      // Keep identical cue offsets and the original PCM fallback on browsers
+      // that support FLAC playback but cannot decode it with Web Audio.
+      const wav=()=>decode('assets/audio/altgrund.wav');
+      bank=compact&&document.createElement('audio').canPlayType('audio/flac')
+        ?await decode('assets/mobile/altgrund.flac').catch(wav):await wav();
       rain=sound('rain',0,1,0,0,true);
       wind=sound('wind',0,1,0,0,true);
       if(reception!==null)tune(reception);
@@ -80,6 +107,22 @@ export function createAudioSystem(){
     if(ctx)ctx.suspend().catch(()=>setEnabled(false));
   }
 
+  async function startDrain(){
+    preparingDrain=true;
+    try{
+      const buffer=ctx.createBuffer(1,72000,24000);
+      await prepareSplash(buffer.getChannelData(0),buffer.sampleRate);
+      const src=ctx.createBufferSource(),gain=ctx.createGain(),stereo=ctx.createStereoPanner();
+      src.buffer=buffer;
+      src.loop=true;gain.gain.value=0;
+      src.connect(gain).connect(stereo).connect(weather);
+      src.start();drain={gain:gain.gain,pan:stereo.pan,rate:src.playbackRate};
+      nextMix=0;
+    }catch(error){
+      console.warn('Wassergeräusch konnte nicht erzeugt werden',error);
+    }finally{preparingDrain=false}
+  }
+
   function ambience(inside,x,z,yaw,radio,immersion=0,front){
     if(!enabled||!bank||ctx.currentTime<nextMix)return;
     const now=ctx.currentTime;
@@ -91,14 +134,7 @@ export function createAudioSystem(){
     wind.gain.setTargetAtTime((.065+.22*wall)*(inside?.37:1)*(.55+.9*(front?.gust??.5)),now,.33);
     wind.pan.setTargetAtTime(toward(-44-x,-32-z)*.72,now,.18);
     const hit=front?.drain;
-    if(hit&&!drain){
-      const src=ctx.createBufferSource(),gain=ctx.createGain(),stereo=ctx.createStereoPanner();
-      src.buffer=ctx.createBuffer(1,72000,24000);
-      splashSamples(src.buffer.getChannelData(0),24000);
-      src.loop=true;gain.gain.value=0;
-      src.connect(gain).connect(stereo).connect(weather);
-      src.start();drain={gain:gain.gain,pan:stereo.pan,rate:src.playbackRate};
-    }
+    if(hit&&!drain&&!preparingDrain)startDrain();
     if(drain){
       const proximity=hit?Math.max(0,1-Math.hypot(hit.x-x,hit.z-z)/6):0;
       drain.gain.setTargetAtTime(proximity**2*(.24+.56*(front?.shower??0)),now,.13);

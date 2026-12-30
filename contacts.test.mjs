@@ -37,3 +37,13 @@ radio.group=null;
 update();
 assert(!batch.visible);
 console.log(count,'contact shadows verified in one batch, including streaming and floor separation');
+const mask=batch.material.alphaMap;
+assert.equal(mask.format,T.RGFormat);
+assert.equal(batch.material.color.getHex(),0);
+const {width,height,data}=mask.image;
+for(let i=0;i<width*height;i++){
+  const x=(i%width+.5)*2/width-1,y=(Math.floor(i/width)+.5)*2/height-1;
+  const radius=Math.pow(x**4+y**4,.25);
+  assert.equal(data[2*i+1],Math.round(164*(1-T.MathUtils.smoothstep(radius,.22,1))));
+}
+assert.deepEqual(batch.instanceMatrix.updateRanges,[{start:0,count:3*16}]);

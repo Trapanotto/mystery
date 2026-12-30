@@ -3,15 +3,22 @@ import * as T from '../vendor/three.js';
 // Precompute seamless turbulence and its sunward slope. Both the sky and
 // the flooded quarry sample the same tile, without a second scene capture.
 export function cloudTexture(random){
-  const n=256,field=new Float32Array(n*n),data=new Uint8Array(n*n*4);
+  const n=256,field=new Float32Array(n*n),data=new Uint8Array(n*n*2);
+  const grid=new Float32Array(128*128),cell=new Uint8Array(n),blend=new Float32Array(n);
   const smooth=x=>x*x*(3-2*x);
   for(let octave=0;octave<6;octave++){
     const size=4<<octave,scale=size/n,weight=.46*.56**octave;
-    const grid=Float32Array.from({length:size*size},()=>random()-.5);
+    for(let i=0;i<size*size;i++)grid[i]=random()-.5;
+    // Both axes sample the same periodic lattice.
+    for(let i=0;i<n;i++){
+      const u=i*scale;
+      cell[i]=Math.floor(u);
+      blend[i]=smooth(u-cell[i]);
+    }
     for(let j=0;j<n;j++){
-      const v=j*scale,y=Math.floor(v),b=smooth(v-y),r=y*size,s=((y+1)%size)*size;
+      const y=cell[j],b=blend[j],r=y*size,s=((y+1)%size)*size;
       for(let i=0;i<n;i++){
-        const u=i*scale,x=Math.floor(u),a=smooth(u-x),k=(x+1)%size;
+        const x=cell[i],a=blend[i],k=(x+1)&(size-1);
         field[j*n+i]+=weight*((1-b)*((1-a)*grid[r+x]+a*grid[r+k])+b*((1-a)*grid[s+x]+a*grid[s+k]));
       }
     }
@@ -19,12 +26,10 @@ export function cloudTexture(random){
   for(let i=0;i<n*n;i++){
     const x=i%n,y=Math.floor(i/n);
     const light=field[((y+4)%n)*n+(x+6)%n]-field[i];
-    data[4*i]=Math.round((.5+field[i])*255);
-    data[4*i+1]=Math.round(T.MathUtils.clamp(.5+light*2.6,0,1)*255);
-    data[4*i+2]=Math.round(random()*255);
-    data[4*i+3]=255;
+    data[2*i]=Math.round((.5+field[i])*255);
+    data[2*i+1]=Math.round(T.MathUtils.clamp(.5+light*2.6,0,1)*255);
   }
-  const texture=new T.DataTexture(data,n,n);
+  const texture=new T.DataTexture(data,n,n,T.RGFormat);
   texture.wrapS=texture.wrapT=T.RepeatWrapping;
   texture.minFilter=T.LinearMipmapLinearFilter;texture.magFilter=T.LinearFilter;
   texture.generateMipmaps=true;texture.needsUpdate=true;
@@ -102,8 +107,23 @@ export const deckShader=cloudLayers+`
     float glow=exp(-angle*4.7);
     float disc=1.-smoothstep(.027,.029,angle);
     vec3 air=mix(vec3(.12,.18,.265),vec3(.024,.052,.104),ray.y);
-    float lunar=disc>0.?textureLod(cloudTile,ray.xy*12.,1.).r:0.;
-    air+=vec3(.63,.78,1.)*(glow*.7+disc*(2.4+lunar*2.));
+    // Forward scattering around the lunar limb fades into the wider glow.
+    float aureole=max(0.,1.-angle*8.);
+    air+=vec3(.63,.78,1.)*(glow*.7+.38*aureole*aureole);
+    if(disc>0.){
+      // Project onto a fixed tangent plane so the markings stay aligned
+      // in the sky, puddles and lake even while the cloud layers move.
+      vec3 east=normalize(cross(moon,vec3(0.,1.,0.)));
+      vec2 face=vec2(dot(ray,east),dot(ray,cross(east,moon)))/.028;
+      float depth=sqrt(max(0.,1.-dot(face,face)));
+      float sunward=max(0.,.91*depth+dot(face,vec2(.36,.19)));
+      vec2 rock=textureLod(cloudTile,face*.23+vec2(.31,.67),1.).rg;
+      float detail=textureLod(cloudTile,face*.81,1.).r-.5;
+      float plains=smoothstep(.39,.57,rock.r+detail*.45);
+      float albedo=mix(.34,1.45,plains)*(.7+.6*rock.g);
+      vec3 lunar=vec3(.94,.97,1.)*(.87+albedo*(.48+1.65*sunward));
+      air=mix(air,lunar,disc);
+    }
     vec3 vapor=mix(vec3(.19,.258,.344),vec3(.033,.058,.096),smoothstep(.31,.71,mass));
     vapor*=max(.48,1.+edge*.94);
     vapor+=vec3(.43,.61,.83)*glow*(.72-cover*.56);
@@ -117,13 +137,19 @@ export const deckShader=cloudLayers+`
 `;
 
 export function skyDome(panorama,uniforms){
-  const sky=new T.Mesh(new T.SphereGeometry(440,64,32),new T.ShaderMaterial({
+  // The fragment shader normalizes the interpolated direction. A cube
+  // covers every ray, with its corners inside the 550 m picking range.
+  const shell=new T.BoxGeometry(600,600,600);
+  shell.deleteAttribute('normal');
+  shell.deleteAttribute('uv');
+  const sky=new T.Mesh(shell,new T.ShaderMaterial({
     side:T.BackSide,depthWrite:false,
     uniforms:{...uniforms,valley:{value:panorama}},
     vertexShader:`varying vec3 skyRay;
       void main(){
         skyRay=position;
-        gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);
+        // Keep all faces behind distant terrain, including at the seams.
+        gl_Position=(projectionMatrix*modelViewMatrix*vec4(position,1.)).xyww;
       }`,
     fragmentShader:`varying vec3 skyRay;
       uniform sampler2D valley;
