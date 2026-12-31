@@ -112,7 +112,14 @@ export function weatherFront(scene,world){
     if(!visible)return front;
     for(const key of ['shower','drift','wind'])uniforms[key].value=front[key];
     uniforms.time.value=t;
-    lines.instanceCount=Math.floor((quality==='speed'?950:count)*(.38+.62*front.shower));
+    if(quality==='ultra'&&lines.attributes.origin.count===count){
+      const dense=new Float32Array(3600*3);
+      dense.set(origins);
+      for(let i=origins.length;i<dense.length;i++)dense[i]=20*random();
+      lines.dispose();
+      lines.setAttribute('origin',new T.InstancedBufferAttribute(dense,3));
+    }
+    lines.instanceCount=Math.floor((quality==='speed'?950:quality==='ultra'?3600:count)*(.38+.62*front.shower));
     const x=Math.floor(player.x),z=Math.floor(player.z);
     if(!spray.visible||x===lastX&&z===lastZ)return front;
     const oldX=lastX*2,oldZ=lastZ*2;

@@ -65,9 +65,11 @@ export function refreshInstances(entry,x,z,shifted,frustum,area,lean=false){
   let n=0,first=Infinity,last=-1;
   for(const item of nearby){
     const {p}=item;
-    if(cull&&frustum){
+    // Keep nearby shadow casters even behind the camera. On lean
+    // devices reject distant solid instances outside the padded view.
+    if(frustum&&(cull||lean&&(p.x-x)**2+(p.z-z)**2>18**2)){
       area.center.set(p.x,p.y,p.z);
-      area.radius=p.size+2.2;
+      area.radius=p.size+(cull?2.2:8);
       if(!frustum.intersectsSphere(area))continue;
     }
     if(slots[n]!==item){

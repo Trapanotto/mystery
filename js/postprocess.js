@@ -162,7 +162,7 @@ export function createPostProcessing(renderer, scene, camera, initial) {
   const height = window.innerHeight;
   const dpr = renderer.getPixelRatio();
 
-  // 2x WebGL2 MSAA render target eliminates jagged aliasing on wires, fences, poles, and edges
+  // Samples and dimensions follow the current device budget.
   const msaaTarget = new THREE.WebGLRenderTarget(
     Math.floor(width * dpr),
     Math.floor(height * dpr),
@@ -214,10 +214,8 @@ export function createPostProcessing(renderer, scene, camera, initial) {
   // A later profile switch may happen while the detail modules are in flight.
   let ao=null,loading=false,current=initial,w=width,h=height;
   let buffers=configureBuffers(composer,null,null,initial);
-  async function enableDetails(startup){
+  async function enableDetails(){
     loading=true;
-    const manager=THREE.DefaultLoadingManager;
-    if(startup)manager.itemStart('detailPasses.js');
     try{
       const {detailPasses}=await import('./detailPasses.js');
       if(!current.ao&&!current.bloom)return;
@@ -231,19 +229,18 @@ export function createPostProcessing(renderer, scene, camera, initial) {
       console.warn('Zusätzliche Grafikeffekte nicht verfügbar',error);
     }finally{
       loading=false;
-      if(startup)manager.itemEnd('detailPasses.js');
     }
   }
-  function resize(nextWidth,nextHeight,config,startup=false) {
+  function resize(nextWidth,nextHeight,config) {
     w=nextWidth;h=nextHeight;current=config;
     buffers.resize(w,h,config);
-    if(!ao&&!loading&&(config.ao||config.bloom))enableDetails(startup);
+    if(!ao&&!loading&&(config.ao||config.bloom))enableDetails();
     outputPass.enabled=!directLens(config);
     bodycamPass.uniforms.uSceneInput.value=!outputPass.enabled;
     bodycamPass.uniforms.uSimpleLens.value=!!config.simpleLens;
     bodycamPass.uniforms.uAspect.value=w/Math.max(1,h);
   }
 
-  resize(width,height,initial,true);
+  resize(width,height,initial);
   return {composer, update, setExtraGlitch, resize,prepare:()=>buffers.prepare(),get ao(){return ao}};
 }

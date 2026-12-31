@@ -75,8 +75,7 @@ export function scenery(scene,pieces,signal,sites){
         if(o.isDirectionalLight)o.shadow.needsUpdate=true;
       }
     });
-    if(!compact)load();
-    else if(asset==='mountainside')outsideStartView(load);
+    if(asset==='mountainside')outsideStartView(load);
     else{
       outsideStartView(()=>pending.push({group,range,load}));
     }
@@ -92,7 +91,7 @@ export function scenery(scene,pieces,signal,sites){
     const lean=!!weather?.lean;
     const shifted=lean!==lastLean||lastCount!==batches.length||Math.hypot(player.x-lastX,player.z-lastZ)>=.85;
     if(pending.length&&(shifted||rescan)){
-      approachLoads(pending,player,prefetch?14:0);
+      approachLoads(pending,player,prefetch?(compact?14:30):0);
       rescan=false;
     }
     if(!shifted&&(!camera||heading.angleTo(camera.quaternion)<.085&&fov===camera.fov&&aspect===camera.aspect))return;
@@ -103,7 +102,7 @@ export function scenery(scene,pieces,signal,sites){
     }
     if(shifted){lastLean=lean;lastX=player.x;lastZ=player.z;lastCount=batches.length}
     for(const entry of batches){
-      if(shifted||entry.cull)refreshInstances(entry,lastX,lastZ,shifted,camera?frustum:null,area,lean);
+      if(shifted||entry.cull||lean)refreshInstances(entry,lastX,lastZ,shifted,camera?frustum:null,area,lean);
     }
   };
 }

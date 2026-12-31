@@ -1,5 +1,6 @@
+import {skyline} from './skyline.js';
 import {includeAddress,villageQueue} from './villageParts.js';
-import {placeStatic,compact,loadModel,afterStart} from './mobileAssets.js';
+import {placeStatic,packedArchitecture,loadModel,afterStart} from './mobileAssets.js';
 import * as T from '../vendor/three.js';
 import {winchFinish,fittings} from './winch.js';
 import {surface} from './surfaces.js';
@@ -47,25 +48,32 @@ export function buildings({loader=new GLTFLoader(),scene,addresses,amber,red,tub
       if(machine)winchFinish(mat,surface('worn_asphalt').roughnessMap);
     });
     placeStatic(part&&part!=='village'&&part!=='werk'?district:scene,model);
+    replaceSkyline?.(part);
     if(!part||part==='werk')placeStatic(scene,hardware);
     scene.traverse(o=>{if(o.isDirectionalLight)o.shadow.needsUpdate=true});
   }
   const district=new T.Group();
   district.name='Altgrund';
-  let pending=compact;
-  if(compact)loadModel(loader,url,g=>install(g,'werk'),'werk');
-  else loader.load(url,install);
-  return player=>{
-    if(pending){
-      pending=false;
-      // At a valley checkpoint keep the complete collision surroundings
-      // ready on the first frame. On the road refine the closest roofs first.
-      if(player.z<=5)loadModel(loader,url,g=>install(g,'village'),'village');
-      else afterStart(()=>{
-        scene.add(district);
-        for(const {name,priority} of villageQueue(addresses,player))
-          loadModel(loader,url,g=>install(g,name),name,priority);
-      });
+  const camera=scene.children.find(o=>o.isPerspectiveCamera);
+  const replaceSkyline=packedArchitecture?skyline(scene,addresses):null;
+  let waiting,streaming=false;
+  if(packedArchitecture){
+    scene.add(district);
+    loadModel(loader,url,g=>install(g,'werk'),'werk');
+    afterStart(()=>{streaming=true});
+  }else loader.load(url,install);
+  return (player,lean)=>{
+    if(packedArchitecture){
+      waiting??=villageQueue(addresses,player);
+      // Restore the player's surroundings before the first draw. A phone
+      // can leave distant streets in silhouette until approached or zoomed.
+      const radius=!streaming?42:lean&&camera?.fov>=50?65:Infinity;
+      for(let i=waiting.length-1;i>=0;i--){
+        const {name,priority}=waiting[i];
+        if(priority()>radius)continue;
+        waiting.splice(i,1);
+        loadModel(loader,url,g=>install(g,name),name,()=>Math.min(32,priority()*.36));
+      }
     }
     hardware.visible=player.distanceToSquared(hardware.position)<18**2;
     for(const house of houses){

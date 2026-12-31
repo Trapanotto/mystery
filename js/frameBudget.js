@@ -39,7 +39,10 @@ export function configureBuffers(composer,ao,bloom,initial){
         screen.dispose();
         screen.texture.type=type;
       }
-      if(ao)ao.enabled=config.ao;
+      if(ao){
+        ao.enabled=config.ao;
+        if(config.ao)ao.updateGtaoMaterial?.({samples:config.ultra?16:8});
+      }
       if(bloom)bloom.enabled=config.bloom>0;
       composer.setSize(scale(w,config.ratio),scale(h,config.ratio));
     }
@@ -99,13 +102,14 @@ export function frameMeter(renderer,panel,checkbox){
         return true;
       }
     },
-    end(query,quality,ao){
+    end(query,quality,ao,effective){
       if(!active)return;
       if(query)gl.endQuery(ext.TIME_ELAPSED_EXT);
       if(elapsed<750)return;
       const {fps,p95}=summarize(intervals),canvas=renderer.domElement;
       const {calls,triangles}=info.render;
-      const mode={speed:'Leistung',auto:'Auto',detail:'Details'}[quality];
+      const names={speed:'Leistung',auto:'Auto',detail:'Details',ultra:'Ultra'};
+      const mode=quality==='auto'&&effective&&effective!=='auto'?'Auto / '+names[effective]:names[quality];
       panel.textContent=[
         fps.toFixed(1)+' FPS · P95 '+p95.toFixed(1)+' ms',
         mode+' · '+canvas.width+' × '+canvas.height,

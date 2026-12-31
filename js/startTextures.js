@@ -1,5 +1,5 @@
 import * as T from '../vendor/three.js';
-import {afterStart,stream} from './mobileAssets.js';
+import {afterStart,stream,compact} from './mobileAssets.js';
 import {startTiles,tileSize,columns} from './startTiles.js';
 
 const owners=new WeakMap();
@@ -9,6 +9,15 @@ let preview=null;
 // Dispose every old allocation before changing the source dimensions.
 export function trackClone(original,copy){
   owners.get(original.source)?.add(copy);
+}
+
+// glTF also clones maps internally for UV channels and transforms.
+class PreviewTexture extends T.Texture {
+  clone(){
+    const copy=super.clone();
+    trackClone(this,copy);
+    return copy;
+  }
 }
 
 export function surfaceMap(url){
@@ -28,7 +37,7 @@ export function prepareStartTextures(manager,renderer){
   function tile(url,ready){
     const index=startTiles.indexOf(url.split('/').pop());
     if(index<0)return null;
-    const texture=new T.Texture();
+    const texture=new PreviewTexture();
     manager.itemStart(url);
     atlas.then(async image=>{
       if(!image||image.width!==tileSize*columns||image.height!==tileSize*Math.ceil(startTiles.length/columns)){
@@ -59,7 +68,7 @@ export function prepareStartTextures(manager,renderer){
   afterStart(()=>{
     manager.removeHandler(pattern);
     preview=null;
-    const detail=renderer&&detailAllowed(globalThis.navigator)
+    const detail=compact&&renderer&&detailAllowed(globalThis.navigator)
       ?upgrades.filter(({url})=>url.endsWith('_diff_1k.jpg')):[];
     async function replace({url,texture},fine){
       const copies=owners.get(texture.source);
@@ -72,8 +81,15 @@ export function prepareStartTextures(manager,renderer){
         },()=>fine?100:10);
         await stream(null,()=>{
           for(const copy of copies)copy.dispose();
-          texture.image=image;
-          for(const copy of copies)copy.needsUpdate=true;
+          // WebGL storage is immutable. A fresh source also prevents
+          // reusing the old allocation through Three's sampler cache.
+          owners.delete(texture.source);
+          const source=new T.Source(image);
+          owners.set(source,copies);
+          for(const copy of copies){
+            copy.source=source;
+            copy.needsUpdate=true;
+          }
           // Upload while the game has yielded, before the next draw.
           renderer?.initTexture(texture);
         });

@@ -1,8 +1,9 @@
 const key='reservoir.quality.1';
 export const profiles={
-  auto:{pixels:2200000,density:1.5,bloom:.65,description:'Passt Auflösung, Schatten und Effekte an Gerät und Bildrate an.'},
+  auto:{pixels:2200000,density:1.5,bloom:.65,description:'Startet sparsam und passt Auflösung und Effekte bis Ultra an die Bildrate an.'},
   speed:{pixels:980000,density:1,bloom:0,description:'Für schwächere Geräte. Dynamische Auflösung, kleinere Schatten und vereinfachte Lichteffekte.'},
-  detail:{pixels:3200000,density:2,bloom:.85,description:'Feste hohe Auflösung und volle Kontaktschatten. Benötigt mehr Grafikleistung.'}
+  detail:{pixels:3200000,density:2,bloom:.85,description:'Feste hohe Auflösung und volle Kontaktschatten. Benötigt mehr Grafikleistung.'},
+  ultra:{pixels:3840*2160,density:2.5,bloom:1,description:'Bis 4K mit Spiegelungen im See, feineren Schatten und dichterem Regen. Für sehr schnelle Grafikkarten.'}
 };
 
 export function readProfile(search=globalThis.location?.search){
@@ -30,7 +31,7 @@ export function modestDevice(nav,coarse){
 
 export function settings(name,w,h,dpr,scale,modest=false,wasLean=false){
   const profile=profiles[name];
-  const speed=name==='speed',auto=name==='auto';
+  const speed=name==='speed',auto=name==='auto',ultra=name==='ultra';
   // Do not rebuild full shadows and effects on the first recovery step.
   const lean=speed || (auto&&(modest||scale<=.71||(wasLean&&scale<.9)));
   const pixels=auto&&modest?780000:profile.pixels;
@@ -38,16 +39,18 @@ export function settings(name,w,h,dpr,scale,modest=false,wasLean=false){
   // Keep text in the HTML overlay at native resolution. Avoid making a
   // small phone viewport unreadable after several slow frames.
   const floor=Math.min(1,Math.sqrt(170000/Math.max(1,w*h))/cap);
-  const factor=name==='detail'?1:Math.max(floor,speed?.82*scale:scale);
+  const factor=name==='detail'||ultra?1:Math.max(floor,speed?.82*scale:scale);
+  const ratio=cap*factor,area=w*h*ratio*ratio;
   return {
-    ratio:cap*factor,
+    ratio,ultra,
     lean,
     simpleLens:lean,
-    samples:lean?0:2,
-    aoScale:lean?0:name==='detail'?1:.75,
+    // Avoid a multisample HDR buffer at native 4K.
+    samples:lean?0:ultra?(area>4200000?0:area>2400000?2:4):2,
+    aoScale:lean?0:auto?.75:Math.min(1,Math.sqrt(4200000/area)),
     ao:!lean,
     bloom:lean?0:profile.bloom,
-    shadowSize:lean?1024:2048
+    shadowSize:ultra?4096:lean?(scale<=.7?512:1024):2048
   };
 }
 
@@ -62,11 +65,11 @@ export function resizeShadow(light,size){
 
 // Use discrete levels to keep framebuffers stable, especially at the upper
 // limit. Recovery takes longer than a reduction to avoid rapid oscillation.
-export function autoScale(){
-  let level=20,frames=0,elapsed=0,fastWindows=0;
+export function autoScale(initial=1){
+  let level=Math.max(12,Math.min(20,Math.round(initial*20))),frames=0,elapsed=0,fastWindows=0;
   function reset(){frames=elapsed=fastWindows=0}
   function sample(ms,lean=false){
-    if(ms<=0)return;
+    if(!Number.isFinite(ms)||ms<=0)return;
     frames++;elapsed+=Math.min(ms,250);
     if(elapsed<1800||frames<12)return;
     const avg=elapsed/frames;

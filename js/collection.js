@@ -1,4 +1,4 @@
-import {compact,stream,unpack,furniturePacks,polyhavenFurniture} from './mobileAssets.js';
+import {compact,packedArchitecture,afterStart,stream,unpack,furniturePacks,polyhavenFurniture} from './mobileAssets.js';
 import {fittingBatches,prepareSlot,requestFurniture,streamSlot} from './furnitureStream.js';
 import {contactShadows} from './contacts.js';
 import {echoes} from './echoes.js';
@@ -10,12 +10,20 @@ import {mergeGeometries} from 'three/addons/utils/BufferGeometryUtils.js';
 import {placements} from './furniture.js';
 
 export function environment(scene){
-  new RGBELoader().load('assets/polyhaven/kloppenheim_06.hdr',map=>{
+  const loader=new RGBELoader();
+  function install(map){
     map.mapping=T.EquirectangularReflectionMapping;
     scene.environmentIntensity=.32;
     scene.environmentRotation.y=.66;
+    const old=scene.environment;
     scene.environment=map;
-  });
+    old?.dispose();
+  }
+  loader.load('assets/mobile/start-light.hdr',install);
+  if(!compact)afterStart(()=>stream('image',async()=>{
+    const map=await loader.loadAsync('assets/polyhaven/kloppenheim_06.hdr');
+    await stream(null,()=>install(map));
+  },()=>40).catch(error=>console.warn('Kleine Lichtkarte bleibt aktiv',error)));
 }
 
 // Static fittings with several handles and drawers share one material.
@@ -108,7 +116,7 @@ export function collection(scene,data,light,dirty){
     try{
       const original=polyhavenFurniture.has(asset);
       const url=original?'assets/polyhaven/'+asset+'/'+asset+'.gltf':'assets/models/'+asset+'.glb';
-      const packed=compact&&(original||furniturePacks.has(asset));
+      const packed=packedArchitecture&&compact&&(original||furniturePacks.has(asset));
       await stream('model',async()=>{
         const gltf=await (packed?unpack(loader,url,asset):loader.loadAsync(url));
         await stream(null,()=>install(asset,record,original,gltf));

@@ -1,3 +1,5 @@
+import {lakeMirror} from './lakeMirror.js';
+import {compact,afterStart,stream} from './mobileAssets.js';
 import {asphalt,groundGrid,finishGroundNormals,vergeSurface,vergeFinish} from './asphalt.js';
 import {cloudTexture,deckShader,skyDome,lunarLighting} from './cloudDeck.js';
 import {canopyShade} from './forest.js';
@@ -59,7 +61,15 @@ export function basinGeometry(sites){
 
 export function terrain(scene,indoor,signal,sites){
   const loader=new T.TextureLoader();
-  const panorama=loader.load('assets/alps.jpg');
+  const panorama=loader.load('assets/mobile/alps.jpg');
+  if(!compact)afterStart(()=>stream('image',async()=>{
+    const image=await new T.ImageLoader().loadAsync('assets/alps.jpg');
+    await stream(null,()=>{
+      panorama.dispose();
+      panorama.source=new T.Source(image);
+      panorama.needsUpdate=true;
+    });
+  },()=>30).catch(error=>console.warn('Kleines Panorama bleibt aktiv',error)));
   panorama.colorSpace=T.SRGBColorSpace;
   panorama.wrapS=T.MirroredRepeatWrapping;
   const deck={cloudTile:{value:cloudTexture(randomSource())},front:signal.valleyFront,
@@ -166,12 +176,13 @@ export function terrain(scene,indoor,signal,sites){
   const pavement=new T.Mesh(road,wet);pavement.receiveShadow=true;scene.add(pavement);
   const water=new T.Mesh(new T.PlaneGeometry(80,84).rotateX(-Math.PI/2),
     new T.MeshStandardMaterial({color:0x1e2629,roughness:.24,envMapIntensity:.18}));
+  const mirror=signal.lake=lakeMirror(water,sky);
   const rainTime={value:0};
   water.material.onBeforeCompile=shader=>{
-    Object.assign(shader.uniforms,deck);
+    Object.assign(shader.uniforms,deck,mirror.uniforms);
     shader.uniforms.rainTime=rainTime;
     shader.uniforms.valley={value:panorama};
-    shader.fragmentShader=deckShader+'uniform float rainTime; uniform sampler2D valley;\n'+shader.fragmentShader
+    shader.fragmentShader=deckShader+'uniform float rainTime,lakeMix; uniform mat4 lakeVP; uniform sampler2D valley,lakeMap;\n'+shader.fragmentShader
       .replace('#include <normal_fragment_maps>',`
         #include <normal_fragment_maps>
         vec3 poolPosition=cameraPosition-(vec4(vViewPosition,0.)*viewMatrix).xyz;
@@ -201,7 +212,17 @@ export function terrain(scene,indoor,signal,sites){
         vec2 lookup=valleyUV(reflectedRay);
         vec3 distant=cloudDeck(texture2D(valley,lookup).rgb,reflectedRay,poolPosition,flash,strike);
         float fresnel=pow(1.-abs(dot(normal,normalize(vViewPosition))),3.);
-        outgoingLight=mix(outgoingLight,distant*.39,.24+.62*fresnel);
+        vec3 horizon=distant*.39;
+        if(lakeMix>0.){
+          vec4 projected=lakeVP*vec4(poolPosition,1.);
+          vec2 st=projected.xy/max(.001,projected.w)*.5+.5;
+          st+=slope*vec2(.14,.29);
+          vec2 edge=min(st,1.-st);
+          float blend=smoothstep(.0,.045,min(edge.x,edge.y));
+          vec3 mirrorColor=texture2D(lakeMap,st).rgb;
+          horizon=mix(horizon,mirrorColor*.72,blend*lakeMix);
+        }
+        outgoingLight=mix(outgoingLight,horizon,.24+.62*fresnel);
         #include <opaque_fragment>`);
   };
   water.receiveShadow=true;

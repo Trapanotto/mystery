@@ -1,0 +1,14 @@
+{
+  "name": "altgrund",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "node tools/start-light.mjs && node tools/build-pages.mjs",
+    "test": "node --test --test-concurrency=2 *.test.mjs",
+    "test:browser": "node tools/smoke.mjs"
+  },
+  "devDependencies": {
+    "esbuild": "0.25.12",
+    "playwright-core": "1.66.0"
+  }
+}

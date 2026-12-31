@@ -1,7 +1,7 @@
 import {prepareStartTextures,trackClone} from './startTextures.js';
 import {surface} from './surfaces.js';
 import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
-import {architectureTextures,compact,outsideStartView} from './mobileAssets.js';
+import {architectureTextures,outsideStartView,compact} from './mobileAssets.js';
 import {houseLamps} from './houseLamps.js';
 import {addSigns} from './enamel.js';
 import {forestSites,undergrowth} from './forest.js';
@@ -22,10 +22,10 @@ export function buildWorld(scene,renderer){
   environment(scene);
   // Start the same cached maps before layout and terrain generation.
   // Only placement of the distant trees depends on the ridge geometry.
-  if(compact)prepareStartTextures(T.DefaultLoadingManager,renderer);
-  if(compact)for(const name of ['worn_asphalt','dry_mud_field_001','brown_mud_rocks_01'])surface(name);
+  prepareStartTextures(T.DefaultLoadingManager,renderer);
+  for(const name of ['worn_asphalt','dry_mud_field_001','brown_mud_rocks_01'])surface(name);
   const data=layout(),rand=randomSource();
-  const {stone,stain}=roadTextures(rand,compact?T.DefaultLoadingManager:null);
+  const {stone,stain}=roadTextures(rand,T.DefaultLoadingManager);
   const signal={valleyFront:{value:new T.Vector2()},road:roadLight(),strike:{value:new T.Vector3()},flash:{value:0},position:{value:new T.Vector3()},power:{value:0},visibility:{value:0},
     reflection:{value:null},mirrorVP:{value:new T.Matrix4()},mirrorLevel:{value:0}};
   const sites=forestSites(randomSource(),ground);
@@ -50,16 +50,16 @@ export function buildWorld(scene,renderer){
   function lamp(x,y,z,power){
     const l=new T.PointLight(0xffab57,power,14);l.position.set(x,y,z);scene.add(l);return l;
   }
-  addSigns(scene,randomSource(),compact?T.DefaultLoadingManager:null);
+  addSigns(scene,randomSource(),T.DefaultLoadingManager);
   const loader=new GLTFLoader();
-  if(compact)loader.register(architectureTextures(trackClone));
+  loader.register(architectureTextures(trackClone));
   outsideStartView(()=>dam(scene,red,glow,signal.deck,loader));
   box(-32,-1,-30,.38,11,.42,rail);
   for(let i=0;i<20;i++)box(-31.78,-5.5+i*.5,-30,.1,.14,.44,i%2?rust:iron);
   // Gatehouse and open winch bay
   glow(4.62,3.12,20.55,1.8);
-  lamp(4.2,2.9,21,33);lamp(2.8,2.5,17,8);lamp(8.8,3,16,22);lamp(5,2.62,17,17);
-  const altar=lamp(-7,-2.7,-87.8,22),candles=[];lamp(-7,.4,-80,12);
+  const station=[lamp(4.2,2.9,21,33),lamp(2.8,2.5,17,8),lamp(8.8,3,16,22),lamp(5,2.62,17,17)];
+  const altar=lamp(-7,-2.7,-87.8,22),nave=lamp(-7,.4,-80,12),candles=[];
   for(const sign of [-1,1])for(let i=0;i<3;i++)candles.push(glow(-7+sign*(.8+i*.23),-3.76,-88.6,.48));
   guardrail(scene,stain,box,iron,rust);
   box(-3.96,1.13,19,.078,2.32,.078,rust,-.16);
@@ -96,6 +96,8 @@ export function buildWorld(scene,renderer){
     return o.geometry.boundingSphere.radius<.72;
   });
   const updateLamps=houseLamps(data.houses,lamps,cone,illuminate);
+  const district=[altar,nave,...lamps];
+  let atStation;
   const cold=new T.Color(0x79dfff);
   let pulse=0,side=0;
   return {...data,signal,ring(direction){
@@ -115,12 +117,23 @@ export function buildWorld(scene,renderer){
       }
     }
     updateNotes(data.indoor(player.x,player.z));
-    updateBuildings(player);
+    updateBuildings(player,weather?.lean);
     if(streamFurniture)models(player);
     updateScenery(player,t,weather);
     for(const m of details)m.visible=player.distanceToSquared(m.position)<30*30;
 
-    updateLamps(player);
+    // No point light can reach across the empty pass. Keep the count
+    // fixed when swapping zones to avoid recompiling every PBR shader.
+    if(compact){
+      const near=player.z>(atStation?-21:-15);
+      if(near!==atStation){
+        for(const light of station)light.visible=near;
+        for(const light of district)light.visible=!near;
+        if(near)updateLamps(player);
+        atStation=near;
+      }
+    }
+    if(!atStation)updateLamps(player);
     signal.valleyFront.value.set(weather?.drift??0,weather?.shower??.6);
     animateTerrain(t,player,weather);red.color.r=2.8+2.4*Math.sin(t*3);
   }};

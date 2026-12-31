@@ -2,6 +2,9 @@ import {enqueue} from './streamQueue.js';
 // Compact assets are selected once per page load. A live profile change
 // must not reload the world or discard any in-flight model requests.
 export let compact=false;
+// Geometry transport and material resolution are independent. A desktop
+// can fetch just the entrance, then refine it with the original maps.
+export let packedArchitecture=false;
 export const polyhavenFurniture=new Set(['Sofa_01','ArmChair_01','Rockingchair_01','sofa_02','GothicBed_01']);
 export const furniturePacks=new Set([
   'metal_office_desk','vintage_cabinet_01','spinning_wheel_01','vintage_radio_transceiver',
@@ -28,14 +31,15 @@ export function mobileURL(url){
 }
 
 export function configureAssets(manager,enabled){
-  compact=enabled&&typeof DecompressionStream==='function';
+  packedArchitecture=typeof DecompressionStream==='function';
+  compact=enabled;
   if(compact)manager.setURLModifier(mobileURL);
 }
 
 // The entrance road uses the same small starting set on a fresh visit
 // and when resuming nearby. Deeper checkpoints need the valley in place.
 export function outsideStartView(task){
-  if(compact&&!started)arrival.push(task);
+  if(!started)arrival.push(task);
   else task();
 }
 
@@ -47,7 +51,7 @@ export function resolveArrival(restored){
 }
 
 export function afterStart(task){
-  if(!compact||started)task();
+  if(started)task();
   else later.push(task);
 }
 
@@ -58,9 +62,9 @@ export function firstFrame(){
   },0));
 }
 
-// Start-critical work and the desktop profile bypass the background queue.
+// Start-critical work and nested startup resources bypass the background queue.
 export function stream(kind,task,priority){
-  return compact&&started?enqueue(kind,task,priority):task();
+  return started?enqueue(kind,task,priority):task();
 }
 
 // The local server and static hosting need no special response headers.
@@ -79,12 +83,12 @@ export async function unpack(loader,url,name){
 }
 
 export function loadModel(loader,url,apply,name=url.split('/').pop().split('.')[0],priority=()=>35){
-  if(!compact)return loader.load(url,apply);
+  const packed=packedArchitecture&&(compact||url.startsWith('assets/architecture/'));
   const manager=loader.manager;
   // Keep the loading screen until parsing and all nested textures finish.
   manager.itemStart(name);
   return stream('model',async()=>{
-    const gltf=await unpack(loader,url,name);
+    const gltf=await (packed?unpack(loader,url,name):loader.loadAsync(url));
     await stream(null,()=>apply(gltf));
   },priority).catch(error=>{
     console.error(error);
